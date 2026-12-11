@@ -1,10 +1,12 @@
 from io import BytesIO
 import json
+import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from uuid import uuid4
 from zipfile import ZipFile, is_zipfile
 import re
+import time
 import unicodedata
 
 from flask import Blueprint, Response, jsonify, render_template, request, send_file
@@ -25,7 +27,6 @@ def files():
     if not uploads:
         if request.form.get('sample')!='yes':
             raise ValueError('Válassz fájlokat, mappát vagy mintacéggel történő indítást.')
-        import os
         root=Path(os.getenv('SAMPLE_DIR',SAMPLE_DIR))
         folder=next(root.glob(request.form['cid']+'_*'),None)
         if folder is None:
@@ -65,7 +66,7 @@ def home():
     m=ChatModel()
     return render_template('company.html', companies=CAT['cegek'], model=m.model, host=m.hostname,
                            flag_labels={a['kod']: a['jelentes'] for a in CAT['anomalia_kodok']},
-                           ready=bool(m.key) or not m.openai)
+                           ready=bool(m.key) or not m.openai, local=m.local)
 
 
 @site.post('/company/import')
@@ -94,6 +95,14 @@ def process():
             return jsonify(event['draft'])
 
 
+def cleanup_drafts(max_age=2 * 3600):
+    """A feldolgozott vázlatok legfeljebb két óráig maradnak a szerver ideiglenes mappájában."""
+    now = time.time()
+    for path in Path(STORE.name).iterdir():
+        if now - path.stat().st_mtime > max_age:
+            path.unlink(missing_ok=True)
+
+
 def import_events(cid, use_ai, documents):
     c = Company(cid)
     try:
@@ -112,6 +121,7 @@ def import_events(cid, use_ai, documents):
         yield {'type': 'finalizing', 'count': count}
         draft = c.finish()
         token = uuid4().hex
+        cleanup_drafts()
         (Path(STORE.name) / token).write_text(json.dumps(draft))
     except Exception as e:
         yield {'type': 'error', 'error': str(e)[:250]}

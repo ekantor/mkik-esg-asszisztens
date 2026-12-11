@@ -78,7 +78,7 @@ def annotate_sources(result, document):
 def index():
     model = ChatModel()
     return render_template("index.html", model=model.model, host=model.hostname,
-                           samples=SAMPLES, ready=bool(model.key) or not model.openai)
+                           samples=SAMPLES, ready=bool(model.key) or not model.openai, local=model.local)
 
 
 @app.errorhandler(413)

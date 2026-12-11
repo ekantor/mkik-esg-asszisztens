@@ -54,7 +54,8 @@
         <input type="file" name="document" accept=".pdf,.jpg,.jpeg,.png,.xlsx">
       </label>
     </div>
-    <p class="hint">A kinyert szöveget, cellákat és olvasandó képeket a <strong>{{ host }}</strong> dolgozza fel a(z) <strong>{{ model }}</strong> modellel. Csak fiktív versenyadatot tölts fel. Az eredmény nem szakértői tanácsadás.</p>
+    <p class="hint">A kinyert szöveget, cellákat és olvasandó képeket a <strong>{{ host }}</strong> dolgozza fel a(z) <strong>{{ model }}</strong> modellel. {% if local %}A modell helyben fut, az adat nem hagyja el a gépet/hálózatot.{% else %}<strong>Külső szolgáltató:</strong> a dokumentum tartalma a gépen kívülre kerül.{% endif %} Csak fiktív versenyadatot tölts fel. Az eredmény mesterséges intelligenciával készül, nem szakértői tanácsadás.</p>
+    <label><input type="checkbox" id="consent" required> Tudomásul veszem, hogy a dokumentum tartalmát a(z) {{ host }} dolgozza fel.</label>
     <button id="submit" {% if not ready %}disabled{% endif %}>Értelmezés indítása</button>
     <p role="status" id="status">{% if not ready %}A szerveren még nincs beállítva az OpenAI API-kulcs.{% endif %}</p>
   </form>

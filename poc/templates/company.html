@@ -12,15 +12,26 @@ progress{display:block;width:100%;height:12px;accent-color:#21553e}
 .row small{display:block;font-weight:400}.missing small{color:#674315}
 :focus-visible{outline:3px solid #145bab;outline-offset:3px}
 #known summary{font-weight:600;padding:4px}#issues{padding:12px 16px;border-left:4px solid #965705;background:#faf5eb}#issues ul{padding-left:22px;overflow-wrap:anywhere}
+.notice{border:2px solid #965705;border-left-width:6px;background:#fff7e2;border-radius:8px;padding:12px 16px;margin:16px 0}
+.code{color:#5b6b61;font-weight:400;font-size:13px}.zero{margin-top:6px;min-height:36px;background:#eef3ec;color:#193429;border:1px solid #677b6b;border-radius:5px;cursor:pointer}
+.glossary dt{font-weight:700;margin-top:6px}.glossary dd{margin:0 0 4px 0}#issues li small{display:block;color:#5b6b61}
+.local{color:#21553e;font-weight:600}.remote{color:#8a3b00;font-weight:600}
 @media(max-width:600px){main{margin:16px auto;padding:0 12px}section{padding:16px}.review-group{padding:12px}}
 </style><main><small>MKIK · 2025-ös jelentési év</small><h1>Céges ESG-jelentés</h1>
-<p>Töltsd fel egy fiktív versenycég dokumentumait, ellenőrizd az adatokat, majd töltsd le a beadandó JSON-t és a jelentéseket.</p>
+<p>Töltsd fel a cég 2025-ös számláit, HR- és hulladéknyilvántartását. Az alkalmazás kiszámolja a VSME fenntarthatósági mutatókat, megkérdezi, ami a dokumentumokból nem derül ki, majd elkészíti a jelentést, a beszállítói kérdőívet és az MKIK gépi adatfájlját.</p>
+<div class="notice" role="note"><strong>Mesterséges intelligenciát használó eszköz.</strong> Az eredmény nem minősül szakértői, jogi vagy könyvvizsgálói tanácsadásnak. Minden számnál megnézheted a forrást; letöltés előtt ellenőrizd az adatokat. Csak a verseny fiktív adataival próbáld ki.</div>
+<details class="glossary"><summary>Mit jelentenek a szakkifejezések?</summary><dl>
+<dt>VSME</dt><dd>Az EU önkéntes fenntarthatósági jelentési standardja kis- és középvállalkozásoknak.</dd>
+<dt>MWh</dt><dd>Megawattóra = 1000 kWh. Az áramot, gázt, távhőt és üzemanyagot ebben adjuk össze.</dd>
+<dt>Scope 1 / Scope 2</dt><dd>Scope 1: a cég saját gáz- és üzemanyag-égetéséből származó kibocsátás. Scope 2: a vásárolt áram és távhő előállításakor keletkező kibocsátás.</dd>
+<dt>tCO2e</dt><dd>Tonna szén-dioxid-egyenérték: az üvegházhatású gázok közös mértékegysége.</dd>
+<dt>Helyesbítő számla</dt><dd>Egy korábbi, hibás számlát javító számla. Az alkalmazás csak a javított mennyiséget számolja.</dd></dl></details>
 <section><h2>Dokumentumok feltöltése</h2><form id="upload">
 
 <label>Dokumentumok vagy egy cég ZIP-csomagja <input name="docs" type="file" multiple accept=".pdf,.jpg,.jpeg,.png,.xlsx,.json,.zip"></label>
 <label>Teljes cégmappa <input id="folder" type="file" multiple webkitdirectory></label>
-<label><input name="ai" type="checkbox" {% if not ready %}disabled{% endif %}> Ismeretlen formátumok MI-értelmezése · {{model}} ({{host}})</label>
-<small>{% if not ready %}A kulcs beállításáig a minták ismert szerkezetét helyi szabályok dolgozzák fel.{% else %}Bekapcsolva az ismeretlen dokumentumok tartalma a megjelölt szolgáltatóhoz kerül.{% endif %}</small><p><small>A mesterséges intelligenciával támogatott eredmény nem szakértői tanácsadás.</small></p><p>
+<label><input name="ai" type="checkbox" {% if not ready %}disabled{% endif %}> Szkennelt és ismeretlen formátumú dokumentumok MI-értelmezése · {{model}} ({{host}})</label>
+<small>{% if not ready %}Nincs beállított MI-modell: a dokumentumokat a gépen futó szabályok olvassák, adat nem hagyja el a gépet. A szkennelt képeket ilyenkor kézzel kell pótolni.{% elif local %}<span class="local">Helyi modell:</span> a dokumentumok tartalma nem hagyja el ezt a gépet/hálózatot.{% else %}<span class="remote">Külső szolgáltató:</span> bekapcsolva a szkennelt vagy ismeretlen dokumentumok szövege és képe a(z) {{host}} szolgáltatóhoz kerül. Az ismert számlákat és táblázatokat mindig helyben dolgozzuk fel.{% endif %}</small><p>
 <button value="upload">Feltöltött fájlok feldolgozása</button></p><details><summary>Beépített mintacég kipróbálása</summary>
 <label>Mintacég <select name="cid">{% for c in companies if not c.rejtett %}<option value="{{c.azonosito}}">{{c.cegnev}}</option>{% endfor %}</select></label><button value="sample">Minta feldolgozása</button></details></form>
 <p id="status" role="status"></p><progress id="processingProgress" aria-label="Dokumentumok feldolgozása" hidden></progress></section>
@@ -29,14 +40,15 @@ progress{display:block;width:100%;height:12px;accent-color:#21553e}
 <div id="issues" hidden><strong>Feldolgozási észrevételek</strong><ul id="warnings"></ul></div>
 <form id="final">
 <div class="review-group missing" id="missingGroup"><h3 id="missingTitle">Hiánypótlás</h3>
-<p>Ezekhez az adatokhoz nincs igazoló forrás a feldolgozásban. Írd be a tényleges választ, vagy hagyd meg az alapértéket, ha helyes.</p>
+<p>Ezekre a kérdésekre a dokumentumok nem adtak választ. Minden mezőt ki kell tölteni; ha a cégnek nincs ilyen tétele (például nincs távhője), a „Nincs ilyen (0)” gomb beírja a nullát.</p>
 <div class="row" id="identify" hidden><label for="companyId">Melyik céghez tartoznak a dokumentumok?</label>
 <select id="companyId"><option value="">Válassz céget</option>{% for c in companies %}<option value="{{c.azonosito}}">{{c.cegnev}}</option>{% endfor %}</select></div>
 <div id="missingFields"></div></div>
 <details id="known" class="review-group"><summary id="knownTitle">Dokumentumból kiolvasott adatok</summary><div id="knownFields"></div></details>
-<p>A javításokból az alkalmazás exportáláskor újraszámítja az összesített mutatókat.</p>
+<p>A javításokból az alkalmazás exportáláskor újraszámítja az összesített mutatókat (teljes energia, kibocsátás, arányok).</p>
+<label>Előző évi MKIK adatfájl összehasonlításhoz (nem kötelező) <input id="previous" type="file" accept=".json"></label>
 <label><input id="approval" type="checkbox" required> Ellenőriztem az éves adatokat, a forrásokat és a megmaradt alapértékeket.</label>
-<button value="json">Beadandó JSON letöltése</button><button value="zip">Jelentés, kérdőív és JSON (ZIP)</button><p id="exportStatus" role="status"></p></form></section></main>
+<button value="zip">Jelentés, kérdőív és adatfájl letöltése (ZIP)</button><button value="json">Csak a gépi adatfájl (MKIK-ESG-2026 JSON)</button><p id="exportStatus" role="status"></p></form></section></main>
 <script>
 const el=id=>document.getElementById(id);
 let draft;
@@ -50,16 +62,23 @@ const ownerQuestions = {
 };
 const flagLabels = {{ flag_labels | default({}) | tojson }};
 
-function addField({id, title, type, value, missing, source, hint, min}) {
+function addField({id, title, type, value, missing, source, hint, min, code, zero}) {
  const row = document.createElement('div');
  row.className = 'row';
  const label = document.createElement('label');
  label.htmlFor = id;
  label.textContent = title;
+ if (code) {
+  const c = document.createElement('span');
+  c.className = 'code';
+  c.textContent = ' · ' + code;
+  label.append(c);
+ }
  const input = document.createElement(type === 'logikai' ? 'select' : 'input');
  input.id = input.name = id;
  input.required = true;
  if (type === 'logikai') {
+  if (missing) input.add(new Option('Válassz…', ''));
   input.add(new Option('Igen', 'true'));
   input.add(new Option('Nem', 'false'));
  } else {
@@ -73,15 +92,20 @@ function addField({id, title, type, value, missing, source, hint, min}) {
   const note = document.createElement('small');
   note.id = id + '-note';
   input.setAttribute('aria-describedby', note.id);
-  const initial = type === 'logikai' ? (value ? 'Igen' : 'Nem') : value;
   const update = () => {
-   note.textContent = input.value === String(value)
-    ? (hint || 'Alapérték: ' + initial + '.')
-    : 'Kézzel módosított érték.';
+   note.textContent = input.value === ''
+    ? (hint || 'Válaszra vár.')
+    : input.value === String(value) ? (hint || 'Megadott érték.') : 'Kézzel megadott érték.';
   };
   update();
   input.addEventListener('input', update);
   row.append(note);
+  if (zero) {
+   const b = document.createElement('button');
+   b.type = 'button'; b.className = 'zero'; b.textContent = 'Nincs ilyen (0)';
+   b.onclick = () => { input.value = '0'; input.dispatchEvent(new Event('input', {bubbles:true})); };
+   row.append(b);
+  }
  }
  if (source) {
   const details = document.createElement('details');
@@ -104,14 +128,15 @@ function showReview(next) {
  for (const f of next.fields) {
   const missing = !(f.id in next.values);
   const unit = f.mertekegyseg === '–' ? '' : ' (' + f.mertekegyseg + ')';
-  addField({id:f.id, title:((missing && ownerQuestions[f.id]) || f.megnevezes) + unit + ' · ' + f.id, type:f.tipus, missing,
-   value:missing ? next.defaults.fields[f.id] : next.values[f.id], source:next.sources[f.id]});
+  addField({id:f.id, title:((missing && ownerQuestions[f.id]) || f.megnevezes) + unit, code:f.id, type:f.tipus, missing,
+   value:missing ? '' : next.values[f.id], source:next.sources[f.id], zero:missing && f.tipus !== 'logikai',
+   hint:missing && /^E0/.test(f.id) ? 'Nem találtunk erre számlát. Töltsd fel, vagy add meg az éves mennyiséget MWh-ban; ha nincs ilyen, írj 0-t.' : undefined});
  }
- addField({id:'revenue', title:'Éves nettó árbevétel (millió Ft)', value:next.defaults.revenue,
+ addField({id:'revenue', title:'Éves nettó árbevétel (millió Ft)', value:next.revenue == null ? '' : next.revenue,
   missing:next.revenue == null, min:0.000001,
-  hint:'Példaérték: 1 millió Ft. Az éves árbevétel határozza meg a kibocsátási intenzitást.'});
+  hint:'A 2025-ös nettó árbevétel millió forintban. Ebből számoljuk a kibocsátási intenzitást.'});
  addField({id:'green', title:'Igazoltan megújuló vásárolt áram (MWh)', value:next.defaults.green,
-  missing:true, min:0, hint:'Alapérték: 0 MWh. Ha van igazolásod, add meg az azon szereplő mennyiséget.'});
+  missing:true, min:0, hint:'Csak származási garanciával igazolt zöldáram számít. Ha nincs ilyen igazolás, maradjon 0.'});
  el('companyId').value = next.company_id || '';
  el('identify').hidden = Boolean(next.company_id);
  el('companyId').required = !next.company_id;
@@ -122,11 +147,17 @@ function showReview(next) {
  el('missingTitle').textContent = missing + ' adat vár ellenőrzésre vagy pótlásra';
  el('knownTitle').textContent = 'Dokumentumból származó adatok (' + el('knownFields').childElementCount + ')';
  el('known').hidden = !el('knownFields').childElementCount;
- const issues = [...next.warnings, ...next.flags.map(code => flagLabels[code] || code)];
+ const issues = [...next.warnings.map(text => [text, []]),
+  ...next.flags.map(code => [(flagLabels[code] || code) + ' (' + code + ')', (next.flag_sources || {})[code] || []])];
  el('issues').hidden = !issues.length;
- el('warnings').replaceChildren(...issues.map(text => {
+ el('warnings').replaceChildren(...issues.map(([text, where]) => {
   const item = document.createElement('li');
   item.textContent = text;
+  for (const w of where.slice(0, 5)) {
+   const s = document.createElement('small');
+   s.textContent = w;
+   item.append(s);
+  }
   return item;
  }));
  el('review').hidden = false;
@@ -196,9 +227,12 @@ el('upload').onsubmit=async e=>{
  }catch(err){el('status').textContent=err.message}finally{el('review').inert=false;progress.hidden=true;buttons.forEach(b=>b.disabled=false)}
 };
 el('final').onsubmit=async e=>{
- e.preventDefault();let answers={};for(const f of draft.fields){const k=f.id,v=e.target.elements[k].value;if(v!==String(k in draft.values ? draft.values[k] : draft.defaults.fields[k]))answers[k]=f.tipus==='logikai'?v==='true':v}
- const format=e.submitter.value;try{const r=await fetch('/company/export',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({token:draft.token,company_id:el('companyId').value,format,answers,revenue:el('revenue').value,green:el('green').value})});
- if(!r.ok)throw Error((await r.json()).error);const url=URL.createObjectURL(await r.blob()),a=document.createElement('a');a.href=url;a.download='MKIK-'+el('companyId').value+'-2025.'+format;a.click();setTimeout(()=>URL.revokeObjectURL(url),2000);el('exportStatus').textContent='Az export elkészült.';
+ e.preventDefault();let answers={};for(const f of draft.fields){const k=f.id,v=e.target.elements[k].value,missing=!(k in draft.values);if(missing||v!==String(draft.values[k]))answers[k]=f.tipus==='logikai'?v==='true':v}
+ const format=e.submitter.value;try{
+ let previous=null;const pf=el('previous').files[0];
+ if(pf){try{previous=JSON.parse(await pf.text()).ertekek}catch{throw Error('Az előző évi fájl nem olvasható JSON.')}}
+ const r=await fetch('/company/export',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({token:draft.token,company_id:el('companyId').value,format,answers,revenue:el('revenue').value,green:el('green').value,previous})});
+ if(!r.ok)throw Error((await r.json()).error);const name=(r.headers.get('Content-Disposition')||'').match(/filename="?([^";]+)/);const url=URL.createObjectURL(await r.blob()),a=document.createElement('a');a.href=url;a.download=name?name[1]:'MKIK-ESG-2025.'+format;a.click();setTimeout(()=>URL.revokeObjectURL(url),2000);el('exportStatus').textContent='Az export elkészült.';
  }catch(err){el('exportStatus').textContent=err.message}
 };
 </script></html>
