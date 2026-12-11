@@ -32,6 +32,8 @@ progress{display:block;width:100%;height:12px;accent-color:#21553e}
 <section id="review" hidden aria-labelledby="reviewTitle"><h2 id="reviewTitle" tabindex="-1">Ellenőrzés és hiánypótlás</h2>
 <p id="identity"></p>
 <form id="final">
+<label class="review-group" for="approveAll"><input id="approveAll" type="checkbox"> <strong>Mindent elfogadok</strong><br>
+<small>Egyszerre jóváhagyom az aktuális értékeket, a hiányzó adatok alapértékeit, a felismert anomáliákat és az éves összesítést.</small></label>
 <div id="anomalies" class="review-group" hidden><h3 id="anomalyTitle"></h3>
 <p>Kódonként ellenőrizd az érintett tételeket. A jóváhagyás az eltérés tudomásulvételét jelenti.</p>
 <div id="anomalyRows"></div><strong id="anomalyCount" role="status"></strong></div>
@@ -239,11 +241,18 @@ function payload() {
   confirmed_anomalies:[...el('anomalyRows').querySelectorAll(':checked')].map(c=>c.dataset.anomaly),
   confirmed:[...el('final').querySelectorAll('[data-field]:checked')].map(c=>c.dataset.field)};
 }
+function approvalBoxes() {
+ return el('final').querySelectorAll('input[type="checkbox"]:required:enabled');
+}
 function updateCount() {
+ const boxes = approvalBoxes();
+ const selected = [...boxes].filter(box=>box.checked).length;
+ el('approveAll').checked = selected === boxes.length;
+ el('approveAll').indeterminate = selected > 0 && selected < boxes.length;
  const remaining=el('anomalyRows').querySelectorAll('input:not(:checked)').length;
  el('anomalyCount').textContent=remaining ? remaining+' anomália vár jóváhagyásra.' : 'Minden felismert anomália jóváhagyva.';
  const count = el('final').querySelectorAll('[data-field]:required:not(:checked)').length;
- el('checkCount').textContent = count ? count+' mező külön megerősítése hiányzik.' : 'Minden adatmező megerősítése megvan.';
+ el('checkCount').textContent = count ? count+' mező vár jóváhagyásra.' : 'Minden adatmező megerősítése megvan.';
 }
 let revision = 0, timer;
 function clearPreview() {
@@ -337,8 +346,11 @@ async function preview() {
 }
 el('calculations').addEventListener('toggle',preview);
 el('final').addEventListener('input',event=>{
- if (event.target===el('approval')) return;
- el('approval').checked=false;
+ if (event.target === el('approveAll')) {
+  for (const box of approvalBoxes()) box.checked = event.target.checked;
+ } else if (event.target !== el('approval')) {
+  el('approval').checked = false;
+ }
  updateCount();
  if (el('calculations').open) {
   clearPreview();
