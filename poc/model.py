@@ -103,10 +103,17 @@ def is_local_host(host):
     return address.is_loopback or address.is_private
 
 
+OPENAI_MODELS = {
+    "gpt-6-luna": "Luna · GPT-6",
+    "gpt-6.1-terra": "Terra · GPT-6.1",
+    "gpt-6.2-sol": "Sol · GPT-6.2",
+}
+
+
 class ChatModel:
     def __init__(self):
         self.base_url = os.getenv("MODEL_BASE_URL", "https://api.openai.com/v1").rstrip("/")
-        self.model = os.getenv("MODEL_ID", "gpt-6-luna")
+        self.model = os.getenv("MODEL_ID", "gpt-6.1-terra")
         self.output = os.getenv("MODEL_OUTPUT", "json_schema")
         hostname = urlsplit(self.base_url)
         if (
@@ -125,6 +132,25 @@ class ChatModel:
             raise ModelError("Az API-kulcs továbbításához HTTPS-végpont kell.")
         if self.output not in {"json_schema", "json_object", "prompt"}:
             raise ModelError("A MODEL_OUTPUT értéke json_schema, json_object vagy prompt lehet.")
+
+    @property
+    def options(self):
+        options = dict(OPENAI_MODELS) if self.openai else {}
+        options.setdefault(self.model, self.model)
+        return options
+
+    @property
+    def ready(self):
+        return bool(self.key) or not self.openai
+
+    def select(self, model_id):
+        if model_id is not None:
+            if model_id not in self.options:
+                raise ValueError("A kiválasztott modell ezen a végponton nem választható.")
+            self.model = model_id
+        if not self.ready:
+            raise ValueError("A feldolgozáshoz állítsd be az OpenAI API-kulcsot a szerveren.")
+        return self
 
     def interpret(self, document):
         system = INSTRUCTIONS

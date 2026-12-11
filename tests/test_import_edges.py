@@ -10,7 +10,8 @@ from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfgen.canvas import Canvas
 
 from poc.app import app
-from poc.company import Company, PROFILE_FIELDS, source_contribution
+from poc.company import Company, source_contribution
+from model_fixtures import contribution, extraction
 
 
 def invoice(*lines, second_page=False):
@@ -53,51 +54,6 @@ class ImportEdgeTest(unittest.TestCase):
     def setUp(self):
         self.client = app.test_client()
 
-    def review(self, filename, content):
-        draft = self.client.post("/company/import", data={"docs": (BytesIO(content), filename)},
-                                 headers={"X-MKIK": "1"}).get_json()
-        self.assertEqual(draft["warnings"], [])
-        payload = {"token": draft["token"], "format": "json"}
-        preview = self.client.post("/company/preview", json=payload).get_json()
-        payload.update(approved=True, confirmed=preview["required"], confirmed_anomalies=draft["flags"])
-        export = self.client.post("/company/export", json=payload)
-        self.assertEqual(export.status_code, 200, export.data)
-        result = export.get_json()
-        self.assertEqual(preview["values"], result["ertekek"])
-        source = self.client.get("/company/source/" + draft["token"] + "/1")
-        self.addCleanup(source.close)
-        self.assertEqual(source.data, content)
-        return preview, result
-
-    def test_gas_mj(self):
-        name = "gaz.pdf"
-        preview, result = self.review(name, invoice("Elszámolt energia", "36 000 MJ"))
-        self.assertEqual(result["anomaliak"], ["MERTEKEGYSEG_MJ"])
-        self.assertEqual(result["ertekek"]["E03"], 10)
-        self.assertEqual(result["ertekek"]["G01"], 2.02)
-        self.assertIn(name + " · oldal:1", preview["sources"]["E03"])
-        self.assertIn("/ 3600", preview["sources"]["E03"])
-        self.assertIn("E03", preview["dependencies"]["G01"])
-
-    def test_cross_year_heat_gj(self):
-        preview, result = self.review("tavho.pdf", invoice("Elszámolási időszak 2024.12.15 – 2025.01.14",
-                                                          "Elszámolt hőmennyiség", "31,000 GJ"))
-        self.assertEqual(set(result["anomaliak"]), {"IDOSZAK_ATNYULIK", "MERTEKEGYSEG_GJ"})
-        self.assertEqual(result["ertekek"]["E04"], 3.889)
-        self.assertEqual(preview["exact"]["E04"], "3.88892000")
-        self.assertIn("tavho.pdf · oldal:1", preview["sources"]["E04"])
-        self.assertIn("14/31", preview["sources"]["E04"])
-        self.assertIn("E04", preview["dependencies"]["G02"])
-        self.assertIn("3.88892", preview["sources"]["G02"])
-
-    def test_wage_threshold_adjusts_to_weekly_hours(self):
-        for salary, passes in [(145400, True), (145399, False)]:
-            with self.subTest(salary=salary):
-                preview, result = self.review("berek.xlsx", payroll(salary))
-                self.assertIs(result["ertekek"]["J01"], passes)
-                self.assertEqual("MINIMALBER_ALATT" in result["anomaliak"], not passes)
-                self.assertIn("berek.xlsx · Bérek · 3–4. sor", preview["sources"]["J01"])
-
     def test_llm_mode_reads_all_formats_and_uses_model_results(self):
         uploaded_json = b'{"cegnev":"Tiszaut Trans Kft.","telephelyek":[],"arbevetel":125000000}'
         scan = BytesIO()
@@ -113,6 +69,7 @@ class ImportEdgeTest(unittest.TestCase):
         def respond(request, timeout):
             name, content, place, key, value = next(sent)
             payload = json.loads(request.data)
+            self.assertEqual(payload["model"], "gpt-6-luna")
             parts = payload["messages"][-1]["content"]
             if name.endswith((".pdf", ".png")):
                 pages = ["oldal:1", "oldal:2"] if name.endswith(".pdf") else ["oldal:1"]
@@ -124,18 +81,10 @@ class ImportEdgeTest(unittest.TestCase):
             if name.endswith(".json"):
                 self.assertIn(content.decode(), parts[0]["text"])
 
-            result = dict(ceg="02", ceg_forrashely=place, bizonylatszam=None, helyesbiti=None,
-                          profil=dict.fromkeys(PROFILE_FIELDS),
-                          arbevetel=dict(ertek=None, egyseg=None, forrashely=None, idezet=None),
-                          dolgozok=[],
-                          mezok=[dict(kod=key, forrasertekek=[value],
-                                      egyseg={"T01":"m²","M01":"fő","E03":"kWh","E05":"l"}[key],
-                                      idoszak_kezdete=None, idoszak_vege=None, hoertek_mj_m3=None,
-                                      forrashely=place + ", első adat", idezet="Tesztadat")],
-                          anomaliak=[], ellenorizendo=[], tankolo_rendszamok=[], ev_vegi_flotta=None,
-                          villanymero=dict.fromkeys(("azonosito", "idoszak_kezdete", "idoszak_vege",
-                                                    "nyito_kwh", "zaro_kwh")),
-                          szkennelt_tankolasok=[])
+            result = extraction(contribution(
+                key, value, unit={"T01":"m²","M01":"fő","E03":"kWh","E05":"l"}[key],
+                place=place + ", első adat", quote="Tesztadat"),
+                ceg_forrashely=place)
             if name == "adatok.json":
                 result["arbevetel"] = dict(ertek="125000000", egyseg="Ft", forrashely="$.arbevetel", idezet="125000000")
             if name == "scan.png":
@@ -145,19 +94,20 @@ class ImportEdgeTest(unittest.TestCase):
             return BytesIO(json.dumps({"choices": [{"finish_reason": "stop",
                                                    "message": {"content": json.dumps(result)}}]}).encode())
 
-        with patch.dict("os.environ", {"MODEL_BASE_URL": "http://localhost:8500",
+        with patch.dict("os.environ", {"MODEL_BASE_URL": "https://api.openai.com/v1", "OPENAI_API_KEY": "test-key",
                                        "MODEL_OUTPUT": "json_schema"}), patch("poc.model.build_opener") as opener:
             opener.return_value.open.side_effect = respond
             home = self.client.get("/").get_data(as_text=True)
-            self.assertIn('name="processing_mode"', home)
-            self.assertIn('value="llm">Csak LLM', home)
+            self.assertIn('name="model"', home)
+            for model in ('gpt-6-luna', 'gpt-6.1-terra', 'gpt-6.2-sol'):
+                self.assertIn(f'value="{model}"', home)
             response = self.client.post("/company/import", data={
-                "docs": [(BytesIO(data), name) for name, data, *_ in inputs], "processing_mode": "llm",
+                "docs": [(BytesIO(data), name) for name, data, *_ in inputs], "model": "gpt-6-luna",
             }, headers={"X-MKIK": "1", "Accept": "application/x-ndjson"})
             events = [json.loads(line) for line in response.data.splitlines()]
             self.assertEqual(opener.return_value.open.call_count, len(inputs))
         draft = events[-1]["draft"]
-        self.assertEqual(draft["processing_mode"], "llm")
+        self.assertEqual(draft["model"], "gpt-6-luna")
         self.assertEqual(float(draft["revenue"]), 125)
         self.assertEqual(draft["company_id"], "02")
         self.assertEqual(draft["values"], {"T01": 321, "M01": 3, "E03": 4, "E05": 0.2})
@@ -204,27 +154,61 @@ class ImportEdgeTest(unittest.TestCase):
                 patch("poc.model.ChatModel.complete", side_effect=ValueError("Teszt modellhiba")):
             response = self.client.post("/company/import", data={
                 "docs": (BytesIO(invoice("Elszámolt energia", "36 000 MJ")), "gaz.pdf"),
-                "processing_mode": "llm",
             }, headers={"X-MKIK": "1"})
         draft = response.get_json()
         self.assertEqual(draft["values"], {})
         self.assertEqual(draft["warnings"], ["gaz.pdf · Teszt modellhiba"])
 
+    @patch.dict("os.environ", {"OPENAI_API_KEY": "test-key"}, clear=True)
+    def test_terra_is_selected_on_both_upload_forms_by_default(self):
+        for path in ("/", "/dokumentum"):
+            with self.subTest(path=path):
+                home = self.client.get(path).get_data(as_text=True)
+                self.assertIn('value="gpt-6.1-terra" selected', home)
+
+    @patch.dict("os.environ", {"MODEL_BASE_URL": "http://localhost:8500", "MODEL_ID": "local-vision"})
+    def test_unknown_model_is_rejected_before_provider_call(self):
+        with patch("poc.model.ChatModel.complete") as complete:
+            response = self.client.post("/company/import", data={"model": "gpt-6.2-sol"},
+                                        headers={"X-MKIK": "1"})
+        self.assertEqual(response.status_code, 400)
+        complete.assert_not_called()
+        home = self.client.get("/").get_data(as_text=True)
+        self.assertIn('value="local-vision" selected', home)
+        self.assertNotIn('value="gpt-6.2-sol"', home)
+
+    @patch.dict("os.environ", {"MODEL_BASE_URL": "https://api.openai.com/v1", "OPENAI_API_KEY": "test"})
+    def test_single_document_uses_selected_model_and_page_images(self):
+        def interpret(model, document):
+            self.assertEqual(model.model, "gpt-6.2-sol")
+            self.assertEqual(document.sources, {})
+            self.assertEqual(list(document.images), ["oldal:1"])
+            return {"tetelek": [], "ellenorizendo": []}, {}
+
+        with patch("poc.model.ChatModel.interpret", autospec=True, side_effect=interpret):
+            response = self.client.post("/interpret", data={
+                "model": "gpt-6.2-sol",
+                "document": (BytesIO(invoice("Elszámolt energia 36 000 MJ")), "gaz.pdf"),
+            }, headers={"X-MKIK-Interpret": "1"})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.get_json()["model"], "gpt-6.2-sol")
+
+    @patch.dict("os.environ", {"MODEL_BASE_URL": "http://localhost:8500"})
     def test_scanned_fuel_arithmetic_and_page(self):
         buffer = BytesIO()
         Image.new("RGB", (20, 20), "white").save(buffer, "PNG")
-        base = dict(szerep="uzemanyag_tetel", megnevezes="Gázolaj", mennyiseg="20,00",
-                    egyseg="l", forrashely="oldal:1", egysegar_brutto_ft="610,00")
+        base = dict(mennyiseg="20,00", forrashely="oldal:1", egysegar_brutto_ft="610,00")
         rows = [dict(base, idezet="Teszt " + str(i), sorosszeg_brutto_ft=total)
                 for i, total in enumerate(["12 203", "12 204", None])]
-        rows.append(dict(rows[0], szerep="nem_uzemanyag_tetel", megnevezes="AdBlue"))
-        with patch("poc.model.ChatModel.interpret", return_value=(
-                dict(tipus="uzemanyag", tetelek=rows, ellenorizendo=[]), {})):
-            draft = self.client.post("/company/import", data={"docs": (BytesIO(buffer.getvalue()), "scan.png"),
-                                                              "ai": "on"}, headers={"X-MKIK": "1"}).get_json()
-        checks = draft["fuel_checks"]
-        self.assertEqual([c["status"] for c in checks], ["match", "mismatch", "missing"])
-        self.assertIn("Eltérés 4", checks[1]["message"])
+        result = extraction(contribution("E05", "20", "20", "20", unit="l"),
+                            szkennelt_tankolasok=rows,
+                            anomaliak=[dict(kod="NEM_UZEMANYAG_TETEL", forrashely="oldal:1", idezet="AdBlue")])
+        with patch("poc.model.ChatModel.complete", return_value=(result, {})):
+            draft = self.client.post("/company/import", data={
+                "docs": (BytesIO(buffer.getvalue()), "scan.png")
+            }, headers={"X-MKIK": "1"}).get_json()
+        self.assertEqual([c["status"] for c in draft["fuel_checks"]], ["match", "mismatch", "missing"])
+        self.assertIn("Eltérés 4", draft["fuel_checks"][1]["message"])
         self.assertEqual(draft["values"]["E05"], 0.6)
         self.assertEqual(set(draft["flags"]), {"NEM_UZEMANYAG_TETEL", "SZKENNELT_DOKUMENTUM"})
         path = "/company/source/" + draft["token"] + "/1/page/"

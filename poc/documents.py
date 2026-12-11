@@ -68,24 +68,16 @@ def as_jpeg(image):
     return buffer.getvalue()
 
 
-def read_pdf(data, *, pages_as_images=False):
-    sources, images = {}, {}
+def read_pdf(data):
+    images = {}
     with PDF_LOCK, closing(pdfium.PdfDocument(data)) as pdf:
         if not 1 <= len(pdf) <= MAX_PDF_PAGES:
             raise ValueError(f"Az alkalmazás dokumentumonként legfeljebb {MAX_PDF_PAGES} PDF-oldalt dolgoz fel.")
         for index in range(len(pdf)):
-            location = f"oldal:{index + 1}"
             with closing(pdf[index]) as page:
-                original = ""
-                if not pages_as_images:
-                    with closing(page.get_textpage()) as textpage:
-                        original = textpage.get_text_bounded().strip()
-                if len(original) >= 100:
-                    sources[location] = original
-                else:
-                    with closing(page.render(scale=min(2.2, 1800 / max(page.get_size())))) as bitmap:
-                        images[location] = as_jpeg(bitmap.to_pil())
-    return Document(sources, images)
+                with closing(page.render(scale=min(2.2, 1800 / max(page.get_size())))) as bitmap:
+                    images[f"oldal:{index + 1}"] = as_jpeg(bitmap.to_pil())
+    return Document({}, images)
 
 
 def read_excel(data):
@@ -125,19 +117,19 @@ def read_nav_xml(data):
     return parse(b64decode(encoded)) if encoded and encoded.strip() else root
 
 
-def load_document(filename, data, *, llm_only=False):
+def load_document(filename, data):
     if not data or len(data) > MAX_FILE:
         raise ValueError("A fájl üres, vagy nagyobb 8 MB-nál.")
     suffix = Path(filename).suffix.lower()
     if suffix == ".pdf":
-        return read_pdf(data, pages_as_images=llm_only)
+        return read_pdf(data)
     if suffix == ".xlsx":
         return read_excel(data)
-    if llm_only and suffix == ".xml":
+    if suffix == ".xml":
         return Document({"XML": ElementTree.tostring(read_nav_xml(data), encoding="unicode")}, {})
-    if llm_only and suffix == ".json":
+    if suffix == ".json":
         return Document({"JSON": data.decode("utf-8-sig")}, {})
     if suffix in (".jpg", ".jpeg", ".png"):
         with Image.open(BytesIO(data)) as image:
             return Document({}, {"oldal:1": as_jpeg(image)})
-    raise ValueError("Válassz PDF, JPG, PNG vagy XLSX fájlt.")
+    raise ValueError("Válassz PDF-, JPG-, PNG-, XLSX-, JSON- vagy NAV XML-fájlt.")

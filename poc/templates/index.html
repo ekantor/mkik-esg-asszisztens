@@ -51,10 +51,15 @@
         </select>
       </label>
       <label>Vagy saját fiktív dokumentum
-        <input type="file" name="document" accept=".pdf,.jpg,.jpeg,.png,.xlsx">
+        <input type="file" name="document" accept=".pdf,.jpg,.jpeg,.png,.xlsx,.json,.xml">
       </label>
     </div>
-    <p class="hint">A kinyert szöveget, cellákat és olvasandó képeket a <strong>{{ host }}</strong> dolgozza fel a(z) <strong>{{ model }}</strong> modellel. {% if local %}A modell helyben fut, az adat nem hagyja el a gépet/hálózatot.{% else %}<strong>Külső szolgáltató:</strong> a dokumentum tartalma a gépen kívülre kerül.{% endif %} Csak fiktív versenyadatot tölts fel. Az eredmény mesterséges intelligenciával készül, nem szakértői tanácsadás.</p>
+    <label>Feldolgozó modell
+      <select name="model"{% if not ready %} disabled{% endif %}>
+        {% for id, label in models.items() %}<option value="{{ id }}"{% if id == model %} selected{% endif %}>{{ label }}</option>{% endfor %}
+      </select>
+    </label>
+    <p class="hint">A dokumentumot a kiválasztott modell dolgozza fel a(z) <strong>{{ host }}</strong> végponton. {% if local %}A modell helyben fut, az adat nem hagyja el a gépet/hálózatot.{% else %}<strong>Külső szolgáltató:</strong> a dokumentum tartalma a gépen kívülre kerül.{% endif %} Csak fiktív versenyadatot tölts fel. Az eredmény mesterséges intelligenciával készül, nem szakértői tanácsadás.</p>
     {% if not local %}<label><input type="checkbox" id="consent" required> Tudomásul veszem, hogy a dokumentum tartalmát a(z) {{ host }} külső szolgáltató dolgozza fel. Az adószámot, bankszámlát, e-mail-címet és a vevő nevét a szövegből elküldés előtt kitakarjuk; a képeket nem.</label>{% endif %}
     <button id="submit" {% if not ready %}disabled{% endif %}>Értelmezés indítása</button>
     <p role="status" id="status">{% if not ready %}A szerveren még nincs beállítva az OpenAI API-kulcs.{% endif %}</p>
@@ -102,7 +107,7 @@
       byId("filename").textContent = data.filename;
       const usage = data.usage.prompt_tokens == null ? "" :
         `Tokenek: ${data.usage.prompt_tokens} be / ${data.usage.completion_tokens} ki`;
-      byId("meta").textContent = [types[result.tipus], result.bizonylatszam,
+      byId("meta").textContent = [data.model, types[result.tipus], result.bizonylatszam,
         result.idoszak, result.helyesbiti && `Helyesbíti: ${result.helyesbiti}`, usage]
         .filter(Boolean).join(" · ");
       byId("issues").replaceChildren(...result.ellenorizendo.map(item => {

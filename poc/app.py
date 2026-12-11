@@ -11,7 +11,7 @@ from PIL import Image
 from pypdfium2 import PdfiumError
 
 from .documents import MAX_FILE, load_document
-from .fuel_check import check_fuel
+from .fuel_check import check_fuel, printed_number
 from .model import ChatModel, ModelError
 
 
@@ -61,12 +61,12 @@ def annotate_sources(result, document):
 
         item["fuel_check"] = check_fuel(item, document.images)
         item["kwh"] = None
-        if not found or item["szerep"] != "elszamolt_fogyasztas":
+        if (not found and place not in document.images) or item["szerep"] != "elszamolt_fogyasztas":
             continue
-        if not re.fullmatch(r"[+-]?[0-9]+(?:[.,][0-9]+)?", printed):
+        amount = printed_number(item["mennyiseg"])
+        if amount is None:
             continue
         unit = (item["egyseg"] or "").strip().casefold()
-        amount = Decimal(printed.replace(",", "."))
         if unit == "kwh":
             item["kwh"] = format(amount, "f")
         elif result["tipus"] == "foldgaz" and unit == "mj":
@@ -80,7 +80,7 @@ def annotate_sources(result, document):
 def index():
     model = ChatModel()
     return render_template("index.html", model=model.model, host=model.hostname,
-                           samples=SAMPLES, ready=bool(model.key) or not model.openai, local=model.local)
+                           samples=SAMPLES, models=model.options, ready=model.ready, local=model.local)
 
 
 @app.errorhandler(413)
@@ -91,9 +91,9 @@ def too_large(_error):
 @app.post("/interpret")
 def interpret():
     try:
-        model = ChatModel()
         if request.headers.get("X-MKIK-Interpret") != "1":
             return jsonify(error="A feldolgozást az alkalmazás felületéről indítsd."), 400
+        model = ChatModel().select(request.form.get("model"))
         sample = SAMPLES.get(request.form.get("sample", ""))
         upload = request.files.get("document")
         if upload and upload.filename:

@@ -1,5 +1,7 @@
 # MKIK hackathon · KKV ESG-jelentésasszisztens
 
+Az eredeti versenyterv. Az alkalmazás aktuális használatát a [README](README.md) írja le.
+
 ## Mi van a repóban?
 
 A 2026. december 11-i versenyszakaszban kiadott anyagok helyi másolatai. Az eredeti ZIP 158 fájlt tartalmaz, ebből 145 a három mintacég mappájában található. A kibontott fájlok bájtra megegyeznek az archívum tartalmával. A 04-es PapírPont Nyomda Kft. csomagja a mentéskor még zárolt volt. A menetrend szerint 21:50-kor adják ki.

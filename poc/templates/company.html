@@ -43,9 +43,7 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:220px;overflow:auto;f
 .folder:focus-within span{outline:3px solid var(--accent2);outline-offset:2px}
 .settings{margin-top:16px}
 .settings .card{margin-top:10px}
-.ai{display:flex;gap:10px;align-items:flex-start}
-.ai input{width:20px;height:20px;margin:3px 0 0;flex:none}
-.privacy{display:block;margin:6px 0 0 30px;color:var(--muted)}
+.model-picker{display:inline-flex;flex-wrap:wrap;gap:8px;align-items:center;margin-left:auto}
 .local{color:var(--ok);font-weight:700}.remote{color:var(--warn);font-weight:700}
 .sample label{display:inline-block;margin-right:10px}
 .sample select{min-height:44px;padding:0 10px;border:1px solid var(--line);border-radius:10px;background:#fff;margin-left:6px}
@@ -110,7 +108,7 @@ progress{display:block;width:100%;height:8px;accent-color:var(--accent2);margin:
 <header class="topbar"><span class="brand">🌿 ESG-jelentés asszisztens</span><span class="sub">VSME alapmodul · beszállítói kérdőív · MKIK</span>
 <span class="aipill">🤖 Mesterséges intelligenciát alkalmazó eszköz – a kimenet nem szakértői tanácsadás</span></header>
 <main>
-{% if ready and not local %}<div class="note warn"><b>Adatvédelem:</b> a kiválasztott felismerési módtól függ, mely dokumentumokat kapja meg a(z) {{host}} szolgáltató. A „Csak LLM” mód minden támogatott forrást továbbít.</div>{% endif %}
+{% if ready and not local %}<div class="note warn"><b>Adatvédelem</b> · A feltöltött forrásokat a(z) {{host}} szolgáltató dolgozza fel. A PDF-oldalakat és képfájlokat képként továbbítjuk. A szöveges forrásokban alapértelmezés szerint kitakarjuk a felismert azonosítókat.</div>{% endif %}
 
 <section id="uploadView" aria-labelledby="uploadTitle">
 <h1 id="uploadTitle">Fenntarthatósági jelentés néhány kattintással</h1>
@@ -119,18 +117,14 @@ progress{display:block;width:100%;height:8px;accent-color:var(--accent2);margin:
 <label class="drop" id="drop"><span class="icon" aria-hidden="true">📂</span><b>Húzd ide a cég mappáját vagy fájljait</b><small class="muted">Mappa, ZIP, PDF, JPG, PNG, XLSX, NAV Online Számla XML, cégadatok JSON – vegyesen is</small>
 <input name="docs" id="docs" type="file" multiple accept=".pdf,.jpg,.jpeg,.png,.xlsx,.json,.xml,.zip"><span id="chosen" aria-live="polite"></span></label>
 <div class="uploadbar"><label class="folder"><input id="folder" type="file" multiple webkitdirectory><span>📁 Mappa kiválasztása</span></label>
-<button value="upload">Feldolgozás indítása</button></div>
-<progress id="processingProgress" aria-label="Dokumentumok feldolgozása" hidden></progress><p id="status" role="status"></p>
-<details class="settings"><summary>Beállítások és mintacég (nem kötelező)</summary><div class="card">
-<label for="processingMode">Dokumentumfelismerés</label>
-<select id="processingMode" name="processing_mode" aria-describedby="processingHint">
-<option value="local">Helyi szabályok</option>
-<option value="hybrid"{% if not ready %} disabled{% endif %}>Helyi szabályok és LLM</option>
-<option value="llm"{% if not ready %} disabled{% endif %}>Csak LLM · minden dokumentum</option>
-</select>
-<p><small id="processingHint" data-provider="{{model}} ({{host}})">{% if not ready %}Az LLM-módokhoz állítsd be az API-kulcsot.{% else %}Az ismert szerkezetű dokumentumokat helyi szabályok olvassák be.{% endif %}</small></p>
-<small class="privacy">{% if not ready %}Nincs beállított MI-modell: a dokumentumokat a gépen futó szabályok olvassák, adat nem hagyja el a gépet. A szkennelt képeket ilyenkor kézzel kell pótolni.{% elif local %}<span class="local">Helyi modell:</span> a dokumentumok tartalma nem hagyja el ezt a gépet vagy hálózatot.{% else %}<span class="remote">Külső szolgáltató:</span> az MI-feldolgozásra kiválasztott dokumentumok szövege és képe a(z) {{host}} szolgáltatóhoz kerül. A kiolvasott szövegben alapértelmezés szerint kitakarjuk a felismert azonosítókat. A képeken látható adatok változatlanul kerülnek tovább.{% endif %}</small>
-<div class="sample" style="margin-top:16px"><label>Mintacég <select name="cid">{% for c in companies if not c.rejtett %}<option value="{{c.azonosito}}">{{c.cegnev}}</option>{% endfor %}</select></label><button value="sample" class="sec">Mintacég betöltése</button></div>
+<label class="model-picker">Feldolgozó modell
+<select name="model"{% if not ready %} disabled{% endif %}>
+{% for id, label in models.items() %}<option value="{{ id }}"{% if id == model %} selected{% endif %}>{{ label }}</option>{% endfor %}
+</select></label>
+<button value="upload"{% if not ready %} disabled{% endif %}>Feldolgozás indítása</button></div>
+<progress id="processingProgress" aria-label="Dokumentumok feldolgozása" hidden></progress><p id="status" role="status">{% if not ready %}A szerveren még nincs beállítva az OpenAI API-kulcs.{% endif %}</p>
+<details class="settings"><summary>Beépített mintacég kipróbálása</summary><div class="card">
+<div class="sample" style="margin-top:16px"><label>Mintacég <select name="cid">{% for c in companies if not c.rejtett %}<option value="{{c.azonosito}}">{{c.cegnev}}</option>{% endfor %}</select></label><button value="sample" class="sec"{% if not ready %} disabled{% endif %}>Mintacég betöltése</button></div>
 </div></details>
 </form>
 <div class="howto">
@@ -202,18 +196,6 @@ progress{display:block;width:100%;height:8px;accent-color:var(--accent2);margin:
 <script>
 const el=id=>document.getElementById(id);
 let draft;
-const processingHint = el('processingHint');
-const processingMode = el('processingMode');
-const processingDescriptions = {
- local: processingHint.textContent,
- hybrid: 'Az ismeretlen szerkezetű dokumentumokat ez a modell értelmezi: ' + processingHint.dataset.provider + '.',
- llm: 'Minden támogatott dokumentumot ez a modell értelmez: ' + processingHint.dataset.provider + '.',
-};
-function updateProcessingHint() {
- processingHint.textContent = processingDescriptions[processingMode.value];
-}
-processingMode.addEventListener('change', updateProcessingHint);
-updateProcessingHint();
 const ownerQuestions = {
  P01:'Van írásos környezetvédelmi szabályzatotok?', P02:'Van ISO 14001 tanúsítványotok?',
  P03:'Van írásos munkavédelmi szabályzatotok?', P04:'Van etikai kódexetek vagy korrupcióellenes szabályzatotok?',
@@ -587,8 +569,7 @@ el('upload').onsubmit=async e=>{
    el('status').textContent = event.count + '/' + event.count + ' · Eredmények összesítése…';
   }
  });
- el('status').textContent=draft.count+' dokumentum feldolgozása lezárult.'
-  +(draft.processing_mode === 'llm' ? ' Ellenőrizd az LLM által kiolvasott adatokat.' : '');
+ el('status').textContent=draft.count+' dokumentum feldolgozása lezárult · '+draft.model+'.';
  showReview(draft);
  }catch(err){el('status').textContent=err.message}finally{el('review').inert=false;progress.hidden=true;buttons.forEach(b=>b.disabled=false)}
 };

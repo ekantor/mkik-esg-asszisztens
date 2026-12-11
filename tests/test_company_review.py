@@ -1,13 +1,17 @@
 from io import BytesIO
 import json
 import unittest
+from unittest.mock import patch
 from zipfile import ZipFile
 
 from poc.app import app
+from model_fixtures import contribution, extraction
 
 
 class StreamingUploadTest(unittest.TestCase):
-    def test_multipart_documents_are_available_during_progress_stream(self):
+    @patch.dict("os.environ", {"MODEL_BASE_URL": "http://localhost:8500"})
+    @patch("poc.model.ChatModel.complete", return_value=(extraction(), {}))
+    def test_multipart_documents_are_available_during_progress_stream(self, _complete):
         meta = json.dumps({"cegnev": "Precízfém Kft."}).encode()
         zipped = BytesIO()
         with ZipFile(zipped, "w") as archive:
@@ -30,9 +34,13 @@ class CompanyReviewTest(unittest.TestCase):
         meta = {"cegnev": "Precízfém Kft.", "telephelyek": [
             {"osszterulet_m2": 100, "burkolt_beepitett_terulet_m2": 0}
         ]}
-        self.draft = self.client.post("/company/import", data={
-            "docs": (BytesIO(json.dumps(meta).encode()), "adatok.json")
-        }, headers={"X-MKIK": "1"}).get_json()
+        result = extraction(contribution("T01", "100", unit="m²", place="JSON"),
+                            contribution("T02", "0", unit="m²", place="JSON"))
+        with patch.dict("os.environ", {"MODEL_BASE_URL": "http://localhost:8500"}), \
+                patch("poc.model.ChatModel.complete", return_value=(result, {})):
+            self.draft = self.client.post("/company/import", data={
+                "docs": (BytesIO(json.dumps(meta).encode()), "adatok.json")
+            }, headers={"X-MKIK": "1"}).get_json()
 
     def test_sourced_zero_and_missing_answer(self):
         self.assertEqual(self.draft["company_id"], "02")
@@ -79,25 +87,20 @@ class CompanyReviewTest(unittest.TestCase):
         self.assertEqual(self.client.get("/company/source/"+self.draft["token"]+"/0").status_code,404)
         self.assertEqual(self.client.get("/company/source/"+self.draft["token"]+"/2").status_code,404)
 
-    def test_anomalies_have_document_evidence_on_the_three_samples(self):
-        expected = {"01":{"HELYESBITO_SZAMLA","HIANYZO_SZAMLA"},
-                    "02":{"KIUGRO_ERTEK","MERTEKEGYSEG_DARAB_KG","MERTEKEGYSEG_TONNA","NEM_UZEMANYAG_TETEL"},
-                    "03":{"FLOTTA_VALTOZAS","IDOSZAK_ATNYULIK","NEM_UZEMANYAG_TETEL","SZKENNELT_DOKUMENTUM"}}
-        for cid, flags in expected.items():
-            with self.subTest(cid=cid):
-                draft = self.client.post("/company/import",data={"sample":"yes","cid":cid},
-                                         headers={"X-MKIK":"1"}).get_json()
-                self.assertEqual(set(draft["flags"]),flags)
-                if cid=="02":
-                    self.assertTrue(any("3256/7236" in w for w in draft["evidence"]["KIUGRO_ERTEK"]))
-                if cid=="03":
-                    self.assertTrue(any("MNT-399" in w and "flottalista" in w for w in draft["evidence"]["FLOTTA_VALTOZAS"]))
-
-                payload = {"token":draft["token"],"answers":{},"approved":True,"format":"json"}
-                payload["confirmed"] = self.client.post("/company/preview",json=payload).get_json()["required"]
-                payload["confirmed_anomalies"] = draft["flags"][:-1]
-                self.assertEqual(self.client.post("/company/export",json=payload).status_code,400)
-                payload["confirmed_anomalies"] = draft["flags"]
-                result = self.client.post("/company/export",json=payload)
-                self.assertEqual(result.status_code,200)
-                self.assertEqual(set(result.get_json()["anomaliak"]),flags)
+    @patch.dict("os.environ", {"MODEL_BASE_URL": "http://localhost:8500"})
+    def test_anomalies_require_review_before_export(self):
+        with patch("poc.model.ChatModel.complete", return_value=(extraction(
+            contribution("H01", "2.5", unit="t", place="JSON"),
+            anomaliak=[dict(kod="MERTEKEGYSEG_TONNA", forrashely="JSON", idezet="2.5 t")],
+        ), {})):
+            draft = self.client.post("/company/import", data={
+                "docs": (BytesIO(b'{"hulladek":"2.5 t"}'), "hulladek.json")
+            }, headers={"X-MKIK": "1"}).get_json()
+        self.assertIn("hulladek.json · LLM · JSON", draft["evidence"]["MERTEKEGYSEG_TONNA"][0])
+        payload = {"token": draft["token"], "format": "json", "approved": True}
+        payload["confirmed"] = self.client.post("/company/preview", json=payload).get_json()["required"]
+        self.assertEqual(self.client.post("/company/export", json=payload).status_code, 400)
+        payload["confirmed_anomalies"] = draft["flags"]
+        result = self.client.post("/company/export", json=payload)
+        self.assertEqual(result.status_code, 200)
+        self.assertEqual(result.get_json()["anomaliak"], ["MERTEKEGYSEG_TONNA"])
