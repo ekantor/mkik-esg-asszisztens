@@ -110,7 +110,7 @@ progress{display:block;width:100%;height:8px;accent-color:var(--accent2);margin:
 <header class="topbar"><span class="brand">🌿 ESG-jelentés asszisztens</span><span class="sub">VSME alapmodul · beszállítói kérdőív · MKIK</span>
 <span class="aipill">🤖 Mesterséges intelligenciát alkalmazó eszköz – a kimenet nem szakértői tanácsadás</span></header>
 <main>
-{% if ready and not local %}<div class="note warn"><b>Adatvédelem:</b> ha bekapcsolod az MI-értelmezést, a szkennelt vagy ismeretlen dokumentumok a(z) {{host}} szolgáltatóhoz kerülnek. Az ismert számlákat és táblázatokat mindig ezen a gépen dolgozzuk fel.</div>{% endif %}
+{% if ready and not local %}<div class="note warn"><b>Adatvédelem:</b> a kiválasztott felismerési módtól függ, mely dokumentumokat kapja meg a(z) {{host}} szolgáltató. A „Csak LLM” mód minden támogatott forrást továbbít.</div>{% endif %}
 
 <section id="uploadView" aria-labelledby="uploadTitle">
 <h1 id="uploadTitle">Fenntarthatósági jelentés néhány kattintással</h1>
@@ -122,8 +122,14 @@ progress{display:block;width:100%;height:8px;accent-color:var(--accent2);margin:
 <button value="upload">Feldolgozás indítása</button></div>
 <progress id="processingProgress" aria-label="Dokumentumok feldolgozása" hidden></progress><p id="status" role="status"></p>
 <details class="settings"><summary>Beállítások és mintacég (nem kötelező)</summary><div class="card">
-<label class="ai"><input name="ai" type="checkbox" {% if not ready %}disabled{% endif %}><span>Szkennelt és ismeretlen formátumú dokumentumok MI-értelmezése <span class="muted small">({{model}}, {{host}})</span></span></label>
-<small class="privacy">{% if not ready %}Nincs beállított MI-modell: a dokumentumokat a gépen futó szabályok olvassák, adat nem hagyja el a gépet. A szkennelt képeket ilyenkor kézzel kell pótolni.{% elif local %}<span class="local">Helyi modell:</span> a dokumentumok tartalma nem hagyja el ezt a gépet vagy hálózatot.{% else %}<span class="remote">Külső szolgáltató:</span> bekapcsolva a szkennelt vagy ismeretlen dokumentumok szövege és képe a(z) {{host}} szolgáltatóhoz kerül. A kiolvasott szövegben alapértelmezés szerint kitakarjuk a felismert azonosítókat. A képeken látható adatok változatlanul kerülnek tovább.{% endif %}</small>
+<label for="processingMode">Dokumentumfelismerés</label>
+<select id="processingMode" name="processing_mode" aria-describedby="processingHint">
+<option value="local">Helyi szabályok</option>
+<option value="hybrid"{% if not ready %} disabled{% endif %}>Helyi szabályok és LLM</option>
+<option value="llm"{% if not ready %} disabled{% endif %}>Csak LLM · minden dokumentum</option>
+</select>
+<p><small id="processingHint" data-provider="{{model}} ({{host}})">{% if not ready %}Az LLM-módokhoz állítsd be az API-kulcsot.{% else %}Az ismert szerkezetű dokumentumokat helyi szabályok olvassák be.{% endif %}</small></p>
+<small class="privacy">{% if not ready %}Nincs beállított MI-modell: a dokumentumokat a gépen futó szabályok olvassák, adat nem hagyja el a gépet. A szkennelt képeket ilyenkor kézzel kell pótolni.{% elif local %}<span class="local">Helyi modell:</span> a dokumentumok tartalma nem hagyja el ezt a gépet vagy hálózatot.{% else %}<span class="remote">Külső szolgáltató:</span> az MI-feldolgozásra kiválasztott dokumentumok szövege és képe a(z) {{host}} szolgáltatóhoz kerül. A kiolvasott szövegben alapértelmezés szerint kitakarjuk a felismert azonosítókat. A képeken látható adatok változatlanul kerülnek tovább.{% endif %}</small>
 <div class="sample" style="margin-top:16px"><label>Mintacég <select name="cid">{% for c in companies if not c.rejtett %}<option value="{{c.azonosito}}">{{c.cegnev}}</option>{% endfor %}</select></label><button value="sample" class="sec">Mintacég betöltése</button></div>
 </div></details>
 </form>
@@ -196,6 +202,18 @@ progress{display:block;width:100%;height:8px;accent-color:var(--accent2);margin:
 <script>
 const el=id=>document.getElementById(id);
 let draft;
+const processingHint = el('processingHint');
+const processingMode = el('processingMode');
+const processingDescriptions = {
+ local: processingHint.textContent,
+ hybrid: 'Az ismeretlen szerkezetű dokumentumokat ez a modell értelmezi: ' + processingHint.dataset.provider + '.',
+ llm: 'Minden támogatott dokumentumot ez a modell értelmez: ' + processingHint.dataset.provider + '.',
+};
+function updateProcessingHint() {
+ processingHint.textContent = processingDescriptions[processingMode.value];
+}
+processingMode.addEventListener('change', updateProcessingHint);
+updateProcessingHint();
 const ownerQuestions = {
  P01:'Van írásos környezetvédelmi szabályzatotok?', P02:'Van ISO 14001 tanúsítványotok?',
  P03:'Van írásos munkavédelmi szabályzatotok?', P04:'Van etikai kódexetek vagy korrupcióellenes szabályzatotok?',
@@ -569,7 +587,8 @@ el('upload').onsubmit=async e=>{
    el('status').textContent = event.count + '/' + event.count + ' · Eredmények összesítése…';
   }
  });
- el('status').textContent=draft.count+' dokumentum feldolgozása lezárult.';
+ el('status').textContent=draft.count+' dokumentum feldolgozása lezárult.'
+  +(draft.processing_mode === 'llm' ? ' Ellenőrizd az LLM által kiolvasott adatokat.' : '');
  showReview(draft);
  }catch(err){el('status').textContent=err.message}finally{el('review').inert=false;progress.hidden=true;buttons.forEach(b=>b.disabled=false)}
 };

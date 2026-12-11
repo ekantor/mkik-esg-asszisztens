@@ -107,13 +107,15 @@ def process():
     cid = request.form.get('cid') if request.form.get('sample') == 'yes' else None
     if (request.form.get('sample') == 'yes' and cid not in COMPANIES) or request.headers.get('X-MKIK')!='1':
         return jsonify(error='Hibás cég vagy kérés.'),400
-    use_ai = request.form.get('ai') == 'on'
+    mode = request.form.get('processing_mode', 'hybrid' if request.form.get('ai') == 'on' else 'local')
+    if mode not in {'local', 'hybrid', 'llm'}:
+        return jsonify(error='Ismeretlen feldolgozási mód.'), 400
     # Multipart streams are closed at request teardown, before the response is iterated.
     try:
         documents = [(name, data) for name, data in files() if 'referencia' not in name.lower()]
     except (ValueError, OSError, BadZipFile) as e:
         return jsonify(error=str(e)[:250]), 400
-    events = import_events(cid, use_ai, documents)
+    events = import_events(cid, mode, documents)
     if request.accept_mimetypes.best_match(['application/json', 'application/x-ndjson']) == 'application/x-ndjson':
         response = Response(
             (json.dumps(event, ensure_ascii=False) + '\n' for event in events),
@@ -149,12 +151,14 @@ def cleanup_drafts(max_age=2 * 3600):
             continue
 
 
-def import_events(cid, use_ai, documents):
+def import_events(cid, mode, documents):
     c = Company(cid)
     folder = None
     saved = False
     try:
-        model = ChatModel() if use_ai else None
+        model = ChatModel() if mode != 'local' else None
+        if mode == 'llm' and model.openai and not model.key:
+            raise ValueError('Az LLM-feldolgozáshoz állítsd be az OpenAI-kulcsot a szerveren.')
         count = len(documents)
         if count == 0:
             raise ValueError('Üres csomag vagy nem támogatott fájlformátum.')
@@ -171,7 +175,7 @@ def import_events(cid, use_ai, documents):
             (folder / str(index)).write_bytes(data)
             yield {'type': 'progress', 'index': index, 'count': count, 'filename': Path(name).name}
             try:
-                c.ingest(name,data,model)
+                c.ingest(name, data, model, llm_only=mode == 'llm')
             except MixedCompanies:
                 raise
             except Exception as e:  # egy hibás dokumentum ne állítsa le a teljes csomagot
@@ -181,6 +185,7 @@ def import_events(cid, use_ai, documents):
         yield {'type': 'finalizing', 'count': count}
         draft = c.finish()
         draft['documents'] = names
+        draft['processing_mode'] = mode
         pending = folder / 'draft.json'
         pending.write_text(json.dumps(draft))
         pending.replace(Path(STORE.name) / token)
@@ -193,7 +198,7 @@ def import_events(cid, use_ai, documents):
         if folder is not None and not saved:
             shutil.rmtree(folder, ignore_errors=True)
     yield {'type': 'result', 'draft': dict(
-        token=token, count=count, company_id=c.cid, company_source=c.company_source,
+        token=token, count=count, processing_mode=mode, company_id=c.cid, company_source=c.company_source,
         defaults=review_defaults(draft), values=draft['ertekek'], warnings=draft['warnings'],
         documents=names, fuel_checks=draft['fuel_checks'], report_questions=report_questions(draft),
         revenue_source=draft['revenue_source'], sources=draft['forrasok'], flags=draft['anomaliak'], evidence=draft['evidence'], revenue=c.revenue,
@@ -220,7 +225,8 @@ def source_document(token,index,page):
             if not any(c['document']==names[index-1] and c['page']==f'oldal:{page}'
                        for c in draft.get('fuel_checks', [])):
                 return '',404
-            image = load_document(filename, path.read_bytes()).images[f'oldal:{page}']
+            document = load_document(filename, path.read_bytes(), llm_only=draft.get('processing_mode') == 'llm')
+            image = document.images[f'oldal:{page}']
             response = send_file(BytesIO(image), mimetype='image/jpeg')
 
         response.headers.update({'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff'})

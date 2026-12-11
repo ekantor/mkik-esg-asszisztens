@@ -1,4 +1,4 @@
-from base64 import b64encode
+from base64 import b64decode, b64encode
 from contextlib import closing
 import os
 import re
@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from io import BytesIO
 from pathlib import Path
 from threading import Lock
+from xml.etree import ElementTree
 from zipfile import ZipFile
 
 import pypdfium2 as pdfium
@@ -67,7 +68,7 @@ def as_jpeg(image):
     return buffer.getvalue()
 
 
-def read_pdf(data):
+def read_pdf(data, *, pages_as_images=False):
     sources, images = {}, {}
     with PDF_LOCK, closing(pdfium.PdfDocument(data)) as pdf:
         if not 1 <= len(pdf) <= MAX_PDF_PAGES:
@@ -75,8 +76,10 @@ def read_pdf(data):
         for index in range(len(pdf)):
             location = f"oldal:{index + 1}"
             with closing(pdf[index]) as page:
-                with closing(page.get_textpage()) as textpage:
-                    original = textpage.get_text_bounded().strip()
+                original = ""
+                if not pages_as_images:
+                    with closing(page.get_textpage()) as textpage:
+                        original = textpage.get_text_bounded().strip()
                 if len(original) >= 100:
                     sources[location] = original
                 else:
@@ -108,14 +111,32 @@ def read_excel(data):
     return Document(sources, {})
 
 
-def load_document(filename, data):
+def read_nav_xml(data):
+    def parse(payload):
+        if len(payload) > 5 * 1024 * 1024 or b'<!DOCTYPE' in payload or b'<!ENTITY' in payload:
+            raise ValueError('Nem támogatott XML.')
+        root = ElementTree.fromstring(payload)
+        for element in root.iter():
+            element.tag = element.tag.split('}')[-1]
+        return root
+
+    root = parse(data)
+    encoded = root.findtext('.//invoiceData')
+    return parse(b64decode(encoded)) if encoded and encoded.strip() else root
+
+
+def load_document(filename, data, *, llm_only=False):
     if not data or len(data) > MAX_FILE:
         raise ValueError("A fájl üres, vagy nagyobb 8 MB-nál.")
     suffix = Path(filename).suffix.lower()
     if suffix == ".pdf":
-        return read_pdf(data)
+        return read_pdf(data, pages_as_images=llm_only)
     if suffix == ".xlsx":
         return read_excel(data)
+    if llm_only and suffix == ".xml":
+        return Document({"XML": ElementTree.tostring(read_nav_xml(data), encoding="unicode")}, {})
+    if llm_only and suffix == ".json":
+        return Document({"JSON": data.decode("utf-8-sig")}, {})
     if suffix in (".jpg", ".jpeg", ".png"):
         with Image.open(BytesIO(data)) as image:
             return Document({}, {"oldal:1": as_jpeg(image)})

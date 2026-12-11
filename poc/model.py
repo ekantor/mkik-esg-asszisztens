@@ -127,8 +127,6 @@ class ChatModel:
             raise ModelError("A MODEL_OUTPUT értéke json_schema, json_object vagy prompt lehet.")
 
     def interpret(self, document):
-        if self.openai and not self.key:
-            raise ModelError("Az OpenAI-kulcs még hiányzik a szerver konfigurációjából.")
         system = INSTRUCTIONS
         schema = IMAGE_SCHEMA if document.images else SCHEMA
         if document.images:
@@ -136,6 +134,11 @@ class ChatModel:
                        "egységárat és bruttó sorösszeget (Ft), egység nélkül. Ha hiányzik, "
                        "olvashatatlan, más pénznemű vagy nettó, adj null-t. Egyiket se számold "
                        "vissza. Egyéb tételeknél mindkettő null. Idézd a beazonosítható sort.")
+        return self.complete(document, system, schema)
+
+    def complete(self, document, system, schema, *, max_tokens=None):
+        if self.openai and not self.key:
+            raise ModelError("Az OpenAI-kulcs még hiányzik a szerver konfigurációjából.")
         if self.output != "json_schema":
             system += "\nJSON-séma: " + json.dumps(schema, ensure_ascii=False)
         messages = [{"role": "system", "content": system},
@@ -145,7 +148,7 @@ class ChatModel:
         )
         if token_parameter not in {"max_tokens", "max_completion_tokens"}:
             raise ModelError("Érvénytelen tokenlimit-paraméter.")
-        payload = {"model": self.model, "messages": messages, token_parameter: 12000 if document.images else 6000}
+        payload = {"model": self.model, "messages": messages, token_parameter: max_tokens or (12000 if document.images else 6000)}
         if self.openai:
             payload["store"] = False
         effort = os.getenv("MODEL_REASONING_EFFORT", "low" if self.model.startswith("gpt-6") else "")
@@ -193,15 +196,17 @@ class ChatModel:
 
 def validate(value, schema):
     kind = schema["type"]
-    if isinstance(kind, list) and value is None:
-        return
+    if isinstance(kind, list):
+        if value is None:
+            return
+        kind = kind[0]
     if kind == "object" and isinstance(value, dict) and value.keys() == schema["properties"].keys():
         for key, child in schema["properties"].items():
             validate(value[key], child)
     elif kind == "array" and isinstance(value, list):
         for item in value:
             validate(item, schema["items"])
-    elif (kind == "string" or kind == ["string", "null"]) and isinstance(value, str):
+    elif kind == "string" and isinstance(value, str):
         if "enum" in schema and value not in schema["enum"]:
             raise ValueError("Érvénytelen kategória.")
     else:
