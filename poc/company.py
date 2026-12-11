@@ -8,6 +8,7 @@ import json
 import re
 import unicodedata
 from statistics import median
+from typing import Any, NamedTuple
 
 from .documents import load_document
 
@@ -31,6 +32,155 @@ def num(value):
 
 def ratio(a,b):
     return 100*a/b if b else 0
+
+
+YEAR_START, YEAR_END = date(2025, 1, 1), date(2025, 12, 31)
+PB_BOTTLE_KG = D('11.5')        # módszertan: PB-gáz palack = 11,5 kg
+GJ_TO_MWH_HEAT = D('0.27778')   # módszertan: 1 GJ távhő = 277,78 kWh
+MINIMUM_WAGE = 290800           # módszertan: 2025-ös minimálbér, Ft/hó, 40 órás hétre
+MONTHS = ['január', 'február', 'március', 'április', 'május', 'június', 'július',
+          'augusztus', 'szeptember', 'október', 'november', 'december']
+DATE = r'(\d{4}[.-]\d\d[.-]\d\d)'
+PERIOD = re.compile(r'időszak\w*\s*:?\s*' + DATE + r'\.?\s*[–-]\s*' + DATE, re.I)
+MONTH_IN_TITLE = re.compile(r'kivonat\s*[–-]?\s*\d{4}\.?\s*(' + '|'.join(MONTHS) + ')', re.I)
+FUEL_DOC = re.compile(r'üzemanyag-?kártya|tankolási\s+kivonat|tranzakciós\s+kivonat', re.I)
+FUEL_LINE = re.compile(
+    r'(?P<product>\b(?:Gázolaj|Dízel|Diesel|Benzin|Autógáz|LPG|ESZ)'
+    r'(?:[ \t]+(?:\d{2,3}(?:-ös)?|[A-Za-zÁÉÍÓÖŐÚÜŰáéíóöőúüű+]+))*?)'
+    r'[ \t]+(?P<qty>\d{1,4}(?:[.,]\d+)?)[ \t]*(?:l|liter)\b', re.I)
+PLATE = re.compile(r'\b[A-Z]{2,4}(?: [A-Z]{2})?-\d{3}\b|\bTARGONCA-\d+\b')
+KIND_WORDS = [
+    ('pb', r'PB-gáz|palack|propán'),
+    ('tavho', r'távhő|távfűt|hőszolgáltat|fűtőmű'),
+    ('gaz', r'földgáz|gázszolgáltat|gázszámla|gázmű'),
+    ('aram', r'villamos|áram'),
+    ('viz', r'\bvíz|csatorna'),
+]
+ENERGY_LINE = re.compile(
+    r'^[^\n]*?(?:energia|hőmennyiség|hőenergia|fogyasztás|hőfogyasztás|energiamennyiség)'
+    r'[^\n\d]{0,30}?' + NUMBER + r'[ \t]*(?:kWh|MWh|MJ|GJ)\b[^\n]*', re.I | re.M)
+QUANTITY = re.compile(NUMBER + r'[ \t]*(kWh|MWh|MJ|GJ|m³|m3)\b', re.I)
+
+
+def invoice_kind(text):
+    """A számla típusa az elsőként előforduló jellemző kulcsszó szerint (fejléc, szolgáltató)."""
+    hits = [(m.start(), kind) for kind, pattern in KIND_WORDS for m in [re.search(pattern, text, re.I)] if m]
+    return min(hits)[1] if hits else None
+
+
+def to_mwh(kind, amount, unit):
+    unit = unit.lower()
+    if unit == 'kwh':
+        return amount / 1000, ''
+    if unit == 'mwh':
+        return amount, ''
+    if unit == 'mj':
+        return amount / 3600, 'MJ / 3,6 = kWh'
+    if unit == 'gj':
+        if kind == 'tavho':
+            return amount * GJ_TO_MWH_HEAT, '1 GJ = 277,78 kWh'
+        return amount / D('3.6'), 'GJ × 1000 / 3,6 = kWh'
+    return None, ''
+
+
+def best_energy(kind, line):
+    """Egy sor mennyiségei közül a kWh-t választja, utána MWh, MJ, GJ sorrendben."""
+    pairs = [(num(m[1]), m[2]) for m in QUANTITY.finditer(line)]
+    for unit in ('kwh', 'mwh', 'mj', 'gj'):
+        for amount, u in pairs:
+            if u.lower() == unit:
+                return to_mwh(kind, amount, u)
+    return None, ''
+
+
+def gas_from_volume(text, line=None):
+    volume = re.search(NUMBER + r'[ \t]*m(?:³|3)', line) if line else re.search(
+        r'(?:gázmennyiség|elszámolt\s+mennyiség|fogyasztás)\s*:?\s*' + NUMBER + r'[ \t]*m(?:³|3)', text, re.I)
+    calorific = re.search(r'hőérték\s*:?\s*' + NUMBER + r'[ \t]*MJ\s*/\s*m', text, re.I)
+    if volume and calorific:
+        return (num(volume[1]) * num(calorific[1]) / D('3.6') / 1000,
+                f'{volume[0].strip()} × {calorific[1]} MJ/m³ / 3,6 = kWh')
+    return None, ''
+
+
+def extract_quantity(kind, text, is_correction):
+    """(mező, érték MWh-ban vagy m³-ben, idézet, átváltás) vagy None."""
+    if kind == 'viz':
+        m = re.search(r'Vízfogyasztás\s*:?\s*' + NUMBER + r'[ \t]*m(?:³|3)', text, re.I) or \
+            re.search(r'(?:Ivóvíz|Víz)[^\n]*?' + NUMBER + r'[ \t]*m(?:³|3)', text, re.I)
+        return ('V01', num(m[1]), m[0].strip(), '') if m else None
+    if kind == 'pb':
+        for line in text.splitlines():
+            if not re.search(r'palack|PB|propán', line, re.I):
+                continue
+            count = re.search(NUMBER + r'[ \t]*db\b', line)
+            if count:
+                bottle = re.search(r'(\d+(?:,\d+)?)[ \t]*kg', line)
+                kg_each = num(bottle[1]) if bottle else PB_BOTTLE_KG
+                kg = num(count[1]) * kg_each
+                return ('E07', kg * num(FACT['lpg_kg']['kwh']) / 1000, line.strip(),
+                        f'{count[1]} db × {kg_each} kg × {FACT["lpg_kg"]["kwh"]} kWh/kg')
+            weight = re.search(NUMBER + r'[ \t]*kg\b', line)
+            if weight and re.search(r'mennyiség|töltet|gáz', line, re.I):
+                return ('E07', num(weight[1]) * num(FACT['lpg_kg']['kwh']) / 1000, line.strip(),
+                        f'kg × {FACT["lpg_kg"]["kwh"]} kWh/kg')
+        return None
+    key = {'aram': 'E01', 'gaz': 'E03', 'tavho': 'E04'}[kind]
+    lines = []
+    if is_correction:
+        lines += [m[0] for m in re.finditer(r'^[^\n]*Helyes(?:bített)?\s+(?:mennyiség|fogyasztás|energia)[^\n]*', text, re.I | re.M)]
+    candidates = [m[0] for m in ENERGY_LINE.finditer(text)]
+    lines += [l for l in candidates if re.match(r'\s*Elszámolt', l, re.I)] + candidates
+    for line in lines:
+        value, note = best_energy(kind, line)
+        if value is None and kind == 'gaz':
+            value, note = gas_from_volume(text, line)
+        if value is not None:
+            return key, value, line.strip(), note
+    if kind == 'gaz':
+        value, note = gas_from_volume(text)
+        if value is not None:
+            return key, value, 'gázmennyiség és hőérték', note
+    # Végső tartalék: az első díjtétel mennyisége (pl. „Hődíj 85,4 GJ”).
+    for line in text.splitlines():
+        if re.search(r'díj|energia|hő', line, re.I) and not re.search(r'Ft/(?:hó|év)|alapdíj|teljesítmény', line, re.I):
+            value, note = best_energy(kind, line)
+            if value is not None:
+                return key, value, line.strip(), (note + ' · ' if note else '') + 'díjtétel mennyisége'
+    return None
+
+
+def fuel_factor(product):
+    if 'lpg' in product or 'autógáz' in product:
+        return 'E07', 'lpg_l'
+    if 'benzin' in product or product.startswith('esz'):
+        return 'E06', 'benzin'
+    if 'gázolaj' in product or 'dízel' in product or 'diesel' in product:
+        return 'E05', 'gazolaj'
+    return None
+
+
+def neighbour_outliers(series, factor=2):
+    """Hónapok, amelyek a két szomszédjuk mindegyikétől legalább factor-szorosan eltérnek."""
+    out = []
+    for i in range(1, len(series) - 1):
+        prev, cur, nxt = series[i - 1][1], series[i][1], series[i + 1][1]
+        if prev > 0 and nxt > 0 and (cur > factor * max(prev, nxt) or cur * factor < min(prev, nxt)):
+            out.append(series[i][0])
+    return out
+
+
+class Period(NamedTuple):
+    start: date
+    end: date
+    opening: Any
+    closing: Any
+    calorific: Any
+    meter: str
+    name: str
+    number: str
+    value: Any
+    correction: bool
 
 
 COMPANIES = {company['azonosito']: company['cegnev'] for company in CAT['cegek']}
@@ -67,6 +217,17 @@ class Company:
         self.grid = defaultdict(list)
         self.revenue = None
         self.seen = set()
+        self.flag_sources = defaultdict(list)
+        self.periods = defaultdict(list)
+        self.fuel_plates = set()
+        self.fuel_months = defaultdict(D)
+        self.fleet_plates = None
+
+    def flags_for(self, code, source):
+        """Anomália rögzítése a kiváltó dokumentummal együtt."""
+        self.flags.add(code)
+        if source not in self.flag_sources[code]:
+            self.flag_sources[code].append(source)
 
     def record_company(self, text, source):
         cid = identify_company(text)
@@ -124,97 +285,168 @@ class Company:
             if self.invoice(name,body):
                 return
         if doc.images:
-            self.flags.add('SZKENNELT_DOKUMENTUM')
+            self.flags_for('SZKENNELT_DOKUMENTUM', f'{name} · csak képként olvasható oldal')
         if model is None:
-            raise ValueError('A dokumentum értelmezéséhez modell vagy felhasználói ellenőrzés szükséges.')
+            raise ValueError('A dokumentum csak képként vagy ismeretlen szerkezetben olvasható. '
+                             'Kapcsold be az MI-értelmezést, vagy add meg kézzel az érintett adatot.')
         result, _ = model.interpret(doc)
+        self.from_model(name, result)
+
+    def from_model(self, name, result):
+        """A modell tételeit ugyanazokkal a szabályokkal számolja, mint a helyi olvasót."""
         kind = result['tipus']
+        key = {'aram': 'E01', 'foldgaz': 'E03', 'tavho': 'E04', 'viz': 'V01'}.get(kind)
+        share, period_note = D(1), ''
+        dates = re.findall(DATE, result.get('idoszak') or '')
+        if len(dates) == 2:
+            a, b = [date.fromisoformat(x.replace('.', '-')) for x in dates]
+            days = (min(b, YEAR_END) - max(a, YEAR_START)).days + 1
+            if days <= 0:
+                self.warnings.append(f'{name} · a tárgyéven kívüli időszak, nem számítottuk be.')
+                return
+            share = D(days) / ((b - a).days + 1)
+            if share != 1:
+                period_note = f' · időarányosan {days}/{(b - a).days + 1} nap'
+                self.flags_for('IDOSZAK_ATNYULIK', f'{name} · MI · {result["idoszak"]}')
+        number = result.get('bizonylatszam') or name
+        if result.get('helyesbiti'):
+            self.replaced.add(result['helyesbiti'])
+            self.flags_for('HELYESBITO_SZAMLA', f'{name} · MI · a(z) {result["helyesbiti"]} számlát helyettesíti')
         matched = False
+        energy = []
         for row in result['tetelek']:
-            role,unit = row['szerep'],(row['egyseg'] or '').lower()
+            role, unit = row['szerep'], (row['egyseg'] or '').lower().replace('m3', 'm³')
             label = row['megnevezes'].lower()
-            key = {'aram':'E01','foldgaz':'E03','tavho':'E04','viz':'V01'}.get(kind)
+            quote = f"{name} · MI · {row['forrashely']} · {row['idezet']}"
             if role == 'nem_uzemanyag_tetel':
-                self.flags.add('NEM_UZEMANYAG_TETEL')
+                self.flags_for('NEM_UZEMANYAG_TETEL', quote)
                 continue
-            if role == 'uzemanyag_tetel' and unit in ('l','liter'):
-                key = 'E05' if 'gázolaj' in label or 'dízel' in label else 'E06' if 'benzin' in label else None
-                if key:
-                    factor = FACT['gazolaj' if key=='E05' else 'benzin']['kwh']
-                    amount = num(row['mennyiseg'])*num(factor)/1000
-            elif role == 'elszamolt_fogyasztas' and key:
-                amount = num(row['mennyiseg'])
-                if key != 'V01':
-                    scale = {'kwh':D('.001'),'mwh':1,'mj':D(1)/3600,'gj':D('.27778')}.get(unit)
-                    if scale is None:
-                        continue
-                    amount *= scale
-                elif unit not in ('m³','m3'):
-                    continue
-            else:
+            if role == 'uzemanyag_tetel' and unit in ('l', 'liter'):
+                factor = fuel_factor(label)
+                if factor:
+                    fkey, fuel = factor
+                    self.add(fkey, num(row['mennyiseg']) * num(FACT[fuel]['kwh']) / 1000, quote)
+                    matched = True
+                    plate = PLATE.search(row['idezet'])
+                    if plate:
+                        self.fuel_plates.add(plate[0])
                 continue
-            if key:
-                self.add(key, amount, f"{name} · MI · {row['forrashely']} · {row['idezet']}")
+            if role == 'helyben_felhasznalt' and unit in ('kwh', 'mwh'):
+                self.add('E02', num(row['mennyiseg']) / (1000 if unit == 'kwh' else 1), quote)
                 matched = True
+                continue
+            if role != 'elszamolt_fogyasztas' or not key:
+                continue
+            amount = num(row['mennyiseg'])
+            if key == 'V01':
+                if unit == 'm³':
+                    energy.append((amount, quote, ''))
+                continue
+            if kind == 'foldgaz' and unit == 'db':
+                continue
+            value, note = to_mwh('tavho' if key == 'E04' else 'gaz', amount, unit)
+            if value is None and kind == 'foldgaz' and unit == 'm³':
+                value, note = gas_from_volume(row['idezet'] + '\n' + ' '.join(result['ellenorizendo']), row['idezet'])
+            if value is None:
+                self.warnings.append(f'{quote} · ismeretlen mértékegység ({unit}), kézzel ellenőrizd.')
+                continue
+            if unit == 'mj':
+                self.flags_for('MERTEKEGYSEG_MJ', quote)
+            if unit == 'gj' and key == 'E04':
+                self.flags_for('MERTEKEGYSEG_GJ', quote)
+            energy.append((value, quote, note))
+        if energy and key:
+            # Számlánként egy összeg: több azonos szerepű sor esetén összeadjuk őket.
+            total = sum(v for v, _, _ in energy)
+            source = ' + '.join(q + (f' · {n}' if n else '') for _, q, n in energy) + period_note
+            self.invoices[number] = (key, total * share, source)
+            matched = True
+        if kind == 'uzemanyag' and re.search(r'AdBlue|mosás', json.dumps(result, ensure_ascii=False), re.I):
+            self.flags_for('NEM_UZEMANYAG_TETEL', f'{name} · MI')
         self.warnings.extend(f'{name} · {s}' for s in result['ellenorizendo'])
         if not matched:
-            raise ValueError('A modell nem adott összegezhető tételt.')
-        self.warnings.append(f'{name} · Ellenőrizd a modell által értelmezett tételek időszakát és forrását.')
+            raise ValueError('A modell nem adott összegezhető tételt; az érintett adatot add meg kézzel.')
+        self.warnings.append(f'{name} · Az MI által kiolvasott tételeket vesd össze az eredeti dokumentummal.')
 
-    def invoice(self,name,text):
+    def invoice(self, name, text):
+        """Determinisztikus számlaolvasás a dokumentum típusa szerint."""
         if not text:
             return False
-        invoice = re.search(r'Számla sorszáma (\S+)',text)
+        if FUEL_DOC.search(text) or len(FUEL_LINE.findall(text)) >= 2:
+            return self.fuel(name, text)
+        kind = invoice_kind(text)
+        if kind is None:
+            return False
+        invoice = re.search(r'Számla\s+(?:sor)?száma\s*:?\s*(\S+)', text, re.I)
         number = invoice[1] if invoice else name
-        correction = re.search(r'Helyesbített számla (\S+)',text)
-        period = re.search(r'időszak\s+(\d{4}\.\d\d\.\d\d)\.?\s*[–-]\s*(\d{4}\.\d\d\.\d\d)',text,re.I)
+        correction = re.search(r'Helyesbített\s+számla(?:\s+száma)?\s*:?\s*(\S+)', text, re.I)
+        period = PERIOD.search(text)
         share = D(1)
+        a = b = None
         if period:
-            a,b = [date.fromisoformat(x.replace('.','-')) for x in period.groups()]
-            days = (min(b,date(2025,12,31))-max(a,date(2025,1,1))).days+1
+            a, b = [date.fromisoformat(x.replace('.', '-')) for x in period.groups()]
+            days = (min(b, YEAR_END) - max(a, YEAR_START)).days + 1
             if days <= 0:
+                self.warnings.append(f'{name} · a számla időszaka a tárgyéven kívül esik, nem számítottuk be.')
                 return True
-            share = D(days)/((b-a).days+1)
+            share = D(days) / ((b - a).days + 1)
             if share != 1:
-                self.flags.add('IDOSZAK_ATNYULIK')
-        rules = [
-            ('E01',r'Elszámolt fogyasztás '+NUMBER+r' kWh',D('.001')),
-            ('E03',r'Helyes mennyiség [^\n]*?/ '+NUMBER+r' kWh',D('.001')),
-            ('E03',r'Elszámolt (?:energia|hőmennyiség) '+NUMBER+r' kWh',D('.001')),
-            ('E03',r'Elszámolt energia '+NUMBER+r' MJ',D(1)/3600),
-            ('E04',r'(?:Elszámolt (?:hőenergia|energia)|Hőfogyasztás) '+NUMBER+r' GJ',D('.27778')),
-            ('V01',r'Vízfogyasztás '+NUMBER+r' m³',D(1)),
-            ('E07',r'Targoncagáz palack[^\n]*?\) '+NUMBER+r' db',D('11.5')*num(FACT['lpg_kg']['kwh'])/1000),
-        ]
-        for key,pattern,scale in rules:
-            m=re.search(pattern,text,re.I)
-            if not m:
+                self.flags_for('IDOSZAK_ATNYULIK', f'{name} · {period[0]} · {days} nap / {(b - a).days + 1} nap')
+        found = extract_quantity(kind, text, correction is not None)
+        if found is None:
+            return False
+        key, value, quote, note = found
+        source = f'{name} · {quote}'
+        if note:
+            source += f' · {note}'
+        if share != 1:
+            source += f' · időarányosan {days}/{(b - a).days + 1} nap'
+        self.invoices[number] = (key, value * share, source)
+        if correction:
+            self.replaced.add(correction[1])
+            self.flags_for('HELYESBITO_SZAMLA', f'{name} · a(z) {correction[1]} számlát helyettesíti')
+        if key == 'E07' and ' db' in quote:
+            self.flags_for('MERTEKEGYSEG_DARAB_KG', source)
+        if key == 'E03' and re.search(r'\bMJ\b', quote) and not re.search(r'kWh', quote):
+            self.flags_for('MERTEKEGYSEG_MJ', source)
+        if key == 'E04' and re.search(r'\bGJ\b', quote):
+            self.flags_for('MERTEKEGYSEG_GJ', source)
+        if key in ('E01', 'E03', 'E04') and period:
+            unit = {'E01': 'kWh', 'E03': 'm³', 'E04': r'(?:GJ|kWh|MWh)'}[key]
+            start = re.search(r'Nyitó\s+mérőállás\s*:?\s*' + NUMBER + r'\s*' + unit, text, re.I)
+            end = re.search(r'Záró\s+mérőállás\s*:?\s*' + NUMBER + r'\s*' + unit, text, re.I)
+            calorific = re.search(r'hőérték\s*:?\s*' + NUMBER + r'\s*MJ\s*/\s*m', text, re.I)
+            meter = re.search(r'Mérő\s+gyári\s+száma\s*:?\s*(\S+)', text, re.I)
+            self.periods[key].append(Period(
+                a, b, num(start[1]) if start else None, num(end[1]) if end else None,
+                num(calorific[1]) if calorific else None, meter[1] if meter else '', name,
+                number, value * share, correction is not None))
+        return True
+
+    def fuel(self, name, text):
+        """Üzemanyagkártya-kivonat: literből MWh a kiadott energiatartalommal."""
+        matched = False
+        month = MONTH_IN_TITLE.search(text)
+        totals = defaultdict(D)
+        for m in FUEL_LINE.finditer(text):
+            product = m['product'].lower()
+            factor = fuel_factor(product)
+            if factor is None:
                 continue
-            self.invoices[number]=(key,num(m[1])*scale*share,f'{name} · {m[0]}')
-            if correction:
-                self.replaced.add(correction[1])
-                self.flags.add('HELYESBITO_SZAMLA')
-            if key=='E07':
-                self.flags.add('MERTEKEGYSEG_DARAB_KG')
-            if m[0].endswith(' MJ') or m[0].endswith(' GJ'):
-                self.flags.add('MERTEKEGYSEG_'+m[0][-2:])
-            if key=='E01' and period:
-                meter=re.search(r'Mérő gyári száma (\S+)',text)
-                start=re.search(r'Nyitó mérőállás '+NUMBER+r' kWh',text)
-                end=re.search(r'Záró mérőállás '+NUMBER+r' kWh',text)
-                if meter and start and end:
-                    self.grid[meter[1]].append((a,b,num(start[1]),num(end[1]),name))
-            return True
-        fuel = list(re.finditer(r'(Gázolaj|Benzin(?: 95| 98| 100)?)\s+'+NUMBER+r' l\b',text,re.I))
-        if fuel:
-            for m in fuel:
-                diesel=m[1].lower()=='gázolaj'
-                key='E05' if diesel else 'E06'
-                self.add(key,num(m[2])*num(FACT['gazolaj' if diesel else 'benzin']['kwh'])/1000,f'{name} · {m[0]}')
-            if re.search(r'AdBlue|autómosás|ablakmosó',text,re.I):
-                self.flags.add('NEM_UZEMANYAG_TETEL')
-            return True
-        return False
+            key, fuel = factor
+            liters = num(m['qty'])
+            self.add(key, liters * num(FACT[fuel]['kwh']) / 1000,
+                     f'{name} · {m[0].strip()} · {FACT[fuel]["kwh"]} kWh/l')
+            totals[key] += liters
+            matched = True
+            plate = PLATE.search(text[text.rfind('\n', 0, m.start()) + 1:m.start()])
+            if plate:
+                self.fuel_plates.add(plate[0])
+        if re.search(r'AdBlue|autómosás|ablakmosó|motorolaj|kávé|élelmiszer', text, re.I):
+            self.flags_for('NEM_UZEMANYAG_TETEL', f'{name} · nem üzemanyag tétel kihagyva')
+        if matched and month:
+            self.fuel_months[MONTHS.index(month[1].lower()) + 1] += sum(totals.values())
+        return matched
 
     def excel(self,name,cells):
         sheets=defaultdict(lambda:defaultdict(dict))
@@ -234,23 +466,32 @@ class Company:
             if 'Törzsszám' in headers.values():
                 self.workforce(data,src)
             elif 'Munkaképtelenség (nap)' in headers.values():
-                accidents=[r for r in data if str(r['Dátum']).startswith('2025') and num(r['Munkaképtelenség (nap)'])>=1]
-                self.set('S01',len(accidents),src)
-                self.set('S02',sum(r['Halálos']=='igen' for r in accidents),src)
+                accidents=[r for r in data if str(r.get('Dátum','')).startswith('2025')
+                           and num(r.get('Munkaképtelenség (nap)') or 0)>=1]
+                self.set('S01',len(accidents),src+' · 2025-ös, legalább 1 nap munkaképtelenség')
+                self.set('S02',sum(str(r.get('Halálos','')).lower()=='igen' for r in accidents),src)
             elif 'Helyben felhasznált (kWh)' in headers.values():
-                self.set('E02',sum(num(r['Helyben felhasznált (kWh)']) for r in data if r.get('Hónap','').lower() not in ('összesen','éves összesen'))/1000,src+' · helyben felhasznált kWh / 1000')
+                months=[r for r in data if str(r.get('Hónap','')).lower() not in ('összesen','éves összesen')
+                        and r.get('Helyben felhasznált (kWh)') not in (None,'')]
+                self.set('E02',sum(num(r['Helyben felhasznált (kWh)']) for r in months)/1000,src+' · helyben felhasznált kWh / 1000')
+                for column in [c for c in headers.values() if '(kWh)' in c]:
+                    series=[(r.get('Hónap'),num(r[column])) for r in months if r.get(column) not in (None,'')]
+                    for month in neighbour_outliers(series):
+                        self.flags_for('KIUGRO_ERTEK',f'{name} · {sheet} · {month} · {column}')
             elif headers.get('B','').startswith('Ledolgozott órák'):
-                self.set('S03',sum(int(r[headers['B']]) for r in data if 'összes' not in r['Hónap'].lower()),src)
+                self.set('S03',sum(num(r[headers['B']]) for r in data
+                                   if 'összes' not in str(r.get('Hónap','')).lower() and r.get(headers['B']) not in (None,'')),src)
             elif 'Hulladékkód (HAK)' in headers.values():
                 sums=[D(0)]*6
                 for r in data:
-                    if not r['Átadás dátuma'].startswith('2025'):
+                    if not str(r.get('Átadás dátuma','')).startswith('2025'):
                         continue
                     tons=num(r['Mennyiség'])
-                    if r['Mértékegység']=='kg':
+                    unit=str(r['Mértékegység']).strip().lower()
+                    if unit=='kg':
                         tons/=1000
-                    elif r['Mértékegység'] in ('t','tonna'):
-                        self.flags.add('MERTEKEGYSEG_TONNA')
+                    elif unit in ('t','tonna'):
+                        self.flags_for('MERTEKEGYSEG_TONNA',f"{name} · {r.get('Hulladékkód (HAK)')} · {r['Mennyiség']} {r['Mértékegység']}")
                     else:
                         raise ValueError('Ismeretlen hulladékegység.')
                     code=r['Kezelési kód']
@@ -265,8 +506,10 @@ class Company:
                 for i,v in enumerate(sums,1):
                     self.set(f'H{i:02}',v,src+' · átadások tonnában, kezelési kód szerint')
             elif headers.get('A')=='Rendszám / azonosító':
-                if any(re.search('elad|értékesít|kivon',str(r),re.I) for r in data):
-                    self.flags.add('FLOTTA_VALTOZAS')
+                self.fleet_plates=(self.fleet_plates or set())|{str(r['Rendszám / azonosító']).strip() for r in data if r.get('Rendszám / azonosító')}
+                for r in data:
+                    if re.search(r'elad|értékesít|kivon|selejt|forgalomba|új beszerzés|2025[.-]\d',str(r),re.I):
+                        self.flags_for('FLOTTA_VALTOZAS',f"{name} · {r.get('Rendszám / azonosító')} · {' · '.join(map(str,r.values()))}")
             else:
                 continue
             handled=True
@@ -293,9 +536,10 @@ class Company:
                 ratio(2*left,len(end)+sum(active(r,'2025-01-01') for r in rows))]
         for i,v in enumerate(values,1):
             self.set(f'M{i:02}',v,src+' · év végi állomány / tárgyévi változások')
-        pay=all(num(r['Havi bruttó alapbér (Ft)'])>=290800*num(r['Heti munkaóra'])/40 for r in end)
-        if not pay:
-            self.flags.add('MINIMALBER_ALATT')
+        below=[r for r in end if num(r['Havi bruttó alapbér (Ft)'])<MINIMUM_WAGE*num(r['Heti munkaóra'])/40]
+        pay=not below
+        for r in below:
+            self.flags_for('MINIMALBER_ALATT',f"{src} · törzsszám {r.get('Törzsszám')} · {r['Havi bruttó alapbér (Ft)']} Ft, heti {r['Heti munkaóra']} óra")
         for i,v in enumerate([pay,ratio(avg(men,wage)-avg(women,wage),avg(men,wage)),
                               ratio(sum(r['Kollektív szerződés hatálya alá tartozik']=='igen' for r in end),len(end)),
                               avg(men,hours),avg(women,hours),avg(end,hours)],1):
@@ -305,19 +549,58 @@ class Company:
         for number,(key,value,source) in self.invoices.items():
             if number not in self.replaced:
                 self.add(key,value,source)
-        for readings in self.grid.values():
-            readings.sort()
-            for prev,nxt in zip(readings,readings[1:]):
-                if (nxt[0]-prev[1]).days>1 and nxt[2]>=prev[3]:
-                    self.flags.add('HIANYZO_SZAMLA')
-                    self.add('E01',(nxt[2]-prev[3])/1000, f'{prev[4]} + {nxt[4]} · mérőállások különbsége')
-            monthly=[r[3]-r[2] for r in readings]
-            if len(monthly)>3 and max(monthly)>2*median(monthly) and all((r[1]-r[0]).days<=31 for r in readings):
-                self.flags.add('KIUGRO_ERTEK')
+        self.check_periods()
+        if self.fleet_plates is not None and self.fuel_plates - self.fleet_plates:
+            for plate in sorted(self.fuel_plates - self.fleet_plates):
+                self.flags_for('FLOTTA_VALTOZAS', f'{plate} · tankolt az üzemanyag-kivonatokon, de az év végi flottalistán nem szerepel')
+        months=sorted(self.fuel_months.items())
+        for month in neighbour_outliers([(MONTHS[m-1],v) for m,v in months if m-1 in range(12)],3):
+            self.flags_for('KIUGRO_ERTEK', f'Üzemanyag-kivonat · {month} · havi literösszeg')
         return {'ceg':self.cid,'ertekek':{k:typed(k,v) for k,v in self.values.items()},
                 'forrasok':{k:'\n'.join(v) for k,v in self.sources.items()},
-                'anomaliak':sorted(self.flags),'warnings':self.warnings,'revenue':self.revenue,
+                'anomaliak':sorted(self.flags),'anomalia_forrasok':{k:v for k,v in self.flag_sources.items()},
+                'warnings':self.warnings,'revenue':self.revenue,
                 'raw':{k:str(v) for k,v in self.values.items()}}
+
+    def check_periods(self):
+        """Hiányzó számla pótlása mérőállásból, a pótolhatatlan hiány jelzése, kiugró hónapok."""
+        labels={'E01':'villamos energia','E03':'földgáz','E04':'távhő'}
+        for key,records in self.periods.items():
+            records=[r for r in records if r.number not in self.replaced]
+            by_meter=defaultdict(list)
+            for r in records:
+                by_meter[r.meter].append(r)
+            for readings in by_meter.values():
+                readings.sort()
+                for prev,nxt in zip(readings,readings[1:]):
+                    gap=(nxt.start-prev.end).days
+                    if gap<=1:
+                        continue
+                    where=f'{prev.name} és {nxt.name} között ({gap-1} nap)'
+                    if key=='E01' and prev.closing is not None and nxt.opening is not None and nxt.opening>=prev.closing:
+                        self.flags_for('HIANYZO_SZAMLA',where+' · pótolva a mérőállásokból')
+                        self.add('E01',(nxt.opening-prev.closing)/1000,f'{prev.name} + {nxt.name} · mérőállások különbsége ({prev.closing} → {nxt.opening} kWh)')
+                    elif key=='E03' and prev.closing is not None and nxt.opening is not None and nxt.opening>=prev.closing \
+                            and (prev.calorific or nxt.calorific):
+                        heat=[h for h in (prev.calorific,nxt.calorific) if h]
+                        calorific=sum(heat)/len(heat)
+                        self.flags_for('HIANYZO_SZAMLA',where+' · pótolva a mérőállásokból')
+                        self.add('E03',(nxt.opening-prev.closing)*calorific/D('3.6')/1000,
+                                 f'{prev.name} + {nxt.name} · mérőállás-különbség {nxt.opening-prev.closing} m³ × {calorific} MJ/m³ / 3,6')
+                        self.warnings.append(f'Hiányzó földgázszámla: {where}. A mennyiséget a mérőállásokból, a szomszédos hőértékkel pótoltuk; ellenőrizd.')
+                    else:
+                        self.flags_for('HIANYZO_SZAMLA',where+' · nem pótolható')
+                        self.warnings.append(f'Hiányzó {labels[key]}-számla: {where}. Töltsd fel, vagy add meg kézzel a mennyiséget.')
+                first,last=min(r.start for r in readings),max(r.end for r in readings)
+                if (first-YEAR_START).days>1 or (YEAR_END-last).days>1:
+                    self.flags_for('HIANYZO_SZAMLA',f'{labels[key]} · a számlák csak {first:%Y.%m.%d.}–{last:%Y.%m.%d.} időszakot fedik le')
+                    self.warnings.append(f'A {labels[key]}-számlák nem fedik le a teljes 2025-ös évet ({first:%Y.%m.%d.}–{last:%Y.%m.%d.}). Pótold a hiányzó számlát.')
+                monthly=[r for r in readings if (r.end-r.start).days<=31]
+                if key=='E01' and len(monthly)>3:
+                    values=[r.value for r in monthly]
+                    for r in monthly:
+                        if r.value>2*median(values):
+                            self.flags_for('KIUGRO_ERTEK',f'{r.name} · a havi medián több mint kétszerese')
 
 
 def typed(key,value):
