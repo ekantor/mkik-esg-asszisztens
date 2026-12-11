@@ -54,7 +54,7 @@
         <input type="file" name="document" accept=".pdf,.jpg,.jpeg,.png,.xlsx">
       </label>
     </div>
-    <p class="hint">A kinyert szöveget, cellákat és olvasandó képeket a <strong>{{ host }}</strong> dolgozza fel a(z) <strong>{{ model }}</strong> modellel. A POC kísérleti eredményt ad.</p>
+    <p class="hint">A kinyert szöveget, cellákat és olvasandó képeket a <strong>{{ host }}</strong> dolgozza fel a(z) <strong>{{ model }}</strong> modellel. Csak fiktív versenyadatot tölts fel. Az eredmény nem szakértői tanácsadás.</p>
     <button id="submit" {% if not ready %}disabled{% endif %}>Értelmezés indítása</button>
     <p role="status" id="status">{% if not ready %}A szerveren még nincs beállítva az OpenAI API-kulcs.{% endif %}</p>
   </form>

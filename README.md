@@ -41,3 +41,13 @@ Alapértelmezésben a POC a képet és a sémás választ támogató `gpt-6-luna
 | `MODEL_TOKEN_PARAMETER` | OpenAI esetén `max_completion_tokens`, más végpontnál alapból `max_tokens`. |
 
 A másik szolgáltatónak a Chat Completions kéréseket, a képfeldolgozáshoz pedig a beágyazott képüzeneteket is támogatnia kell. Natív, eltérő API esetén a `poc/model.py` adapterét kell kiegészíteni.
+
+## Ellenőrzés
+
+A hiányzó és igazolt adatok, valamint a ZIP-export regressziós próbája a Python-függőségek és a versenycsomag telepítése után futtatható.
+
+```sh
+.venv/bin/python -m unittest discover -s tests -v
+```
+
+A versenykiírás szerinti készültség és az éles felhasználás jogi korlátai a [megfelelési áttekintésben](MEGFELELES.md) olvashatók.

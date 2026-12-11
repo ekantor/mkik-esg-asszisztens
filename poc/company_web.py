@@ -65,7 +65,8 @@ def files():
 @site.get('/')
 def home():
     m=ChatModel()
-    return render_template('company.html', companies=CAT['cegek'],model=m.model,host=m.hostname,
+    return render_template('company.html', companies=CAT['cegek'], model=m.model, host=m.hostname,
+                           flag_labels={a['kod']: a['jelentes'] for a in CAT['anomalia_kodok']},
                            ready=bool(m.key) or not m.openai)
 
 
@@ -162,9 +163,9 @@ def export():
         f=FIELDS[k]
         return f"{k} · {f['megnevezes']}: {hu(vals[k])} {f['mertekegyseg']}"
     company=next(c['cegnev'] for c in CAT['cegek'] if c['azonosito']==result['ceg'])
-    lines=[company,'2025 · VSME alapmodul – mutatószámok','Mesterséges intelligenciával is támogatott versenyprototípus. Nem szakértői tanácsadás.']
+    lines=[company,'2025 · MKIK-versenyminta · VSME-mutatószámok','Mesterséges intelligenciával is támogatott versenyprototípus. Nem szakértői tanácsadás.']
     lines.extend(metric(k) for k in FIELDS)
-    questions=[company,'2025 · Beszállítói kérdőív']
+    questions=[company,'2025 · MKIK-versenykérdőív, K01–K22','Fiktív adatokon készült versenyminta.']
     for q,k in zip(QUESTIONS,qmap):
         answer=vals['C01']>0 or vals['C02']>0 if k=='K20' else vals[k]
         questions.append(f"{q['id']} · {q['kerdes']} — {hu(answer)} {q.get('mertekegyseg','')}")

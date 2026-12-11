@@ -83,7 +83,7 @@ def index():
 
 @app.errorhandler(413)
 def too_large(_error):
-    return jsonify(error="A fájl nagyobb 8 MB-nál."), 413
+    return jsonify(error="A feltöltéshez tartozó kérés meghaladja a 80 MB-os korlátot."), 413
 
 
 @app.post("/interpret")
