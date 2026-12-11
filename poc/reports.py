@@ -82,8 +82,13 @@ def unit(key):
     return '' if u == '–' else u
 
 
+def markup(text):
+    """Biztonságos XML-szöveg a ReportLabnek; a CO2 alsó indexe <sub> jelöléssel (nem Unicode)."""
+    return escape(str(text)).replace('CO2', 'CO<sub>2</sub>').replace('\n', '<br/>')
+
+
 def para(text, style=CELL):
-    return Paragraph(escape(str(text)), style)
+    return Paragraph(markup(text), style)
 
 
 def table(rows, widths, header=True, shade=PALE):
@@ -170,6 +175,23 @@ def suggestions(v):
     return out
 
 
+KPI_VALUE = ParagraphStyle('kpi', parent=BODY, fontName='DejaVu-Bold', fontSize=15, leading=19, textColor=GREEN)
+
+
+def glance(v):
+    """Négy fő szám nagy betűvel, hogy a cégvezető lapozás nélkül lássa a lényeget."""
+    items = [(show('E08', v['E08']) + ' MWh', 'teljes energiafelhasználás'),
+             (show('G03', v['G03']) + ' t', 'CO2-egyenérték kibocsátás (Scope 1 + 2)'),
+             (show('E11', v['E11']) + ' %', 'megújuló energia aránya'),
+             (show('H07', v['H07']) + ' %', 'újrahasznosított hulladék')]
+    cells = [[Paragraph(markup(a), KPI_VALUE), para(b, SMALL)] for a, b in items]
+    t = Table([cells], colWidths=[43.5 * mm] * 4)
+    t.setStyle(TableStyle([('BACKGROUND', (0, 0), (-1, -1), PALE), ('VALIGN', (0, 0), (-1, -1), 'TOP'),
+                           ('LINEAFTER', (0, 0), (-2, -1), 2, colors.white),
+                           ('TOPPADDING', (0, 0), (-1, -1), 8), ('BOTTOMPADDING', (0, 0), (-1, -1), 8)]))
+    return t
+
+
 def summary_text(company, v):
     return (f"{company} 2025-ben összesen {show('E08', v['E08'])} MWh energiát használt fel, ennek "
             f"{show('E11', v['E11'])} %-a megújuló. Az üvegházhatású gázok kibocsátása {show('G03', v['G03'])} tonna "
@@ -185,6 +207,7 @@ def report_pdf(company, result, flag_sources=None, previous=None):
     story = [Paragraph('Fenntarthatósági jelentés 2025', H1),
              Paragraph(escape(f'{company} · VSME alapmodul mutatószámai · készült: {date.today():%Y.%m.%d.}'), SMALL),
              Spacer(1, 6), boxed(DISCLAIMER), Spacer(1, 4),
+             Paragraph('Egy pillantásra', H2), glance(v),
              Paragraph('Összefoglaló', H2), para(summary_text(company, v), BODY)]
     for title, prefix, note in SECTIONS:
         keys = [k for k in FIELDS if k.startswith(prefix)]
