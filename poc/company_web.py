@@ -172,6 +172,10 @@ def export():
     encoded=json.dumps(result,ensure_ascii=False,indent=2).encode()
     company=COMPANIES[result['ceg']]
     stem=f"MKIK-ESG-2025-{result['ceg']}-{slug(company)}"
+    if d.get('format')=='preview':
+        derived=[k for k in FIELDS if k in DERIVED]
+        return jsonify(values={k:result['ertekek'][k] for k in derived},sources={k:result['forrasok'][k] for k in derived},
+                       labels={k:FIELDS[k]['megnevezes'] for k in derived},units={k:FIELDS[k]['mertekegyseg'] for k in derived})
     if d.get('format')=='json':
         return send_file(BytesIO(encoded),download_name=stem+'.json',as_attachment=True,mimetype='application/json')
     previous=d.get('previous')

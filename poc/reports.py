@@ -32,7 +32,7 @@ H1 = ParagraphStyle('h1', parent=BODY, fontName='DejaVu-Bold', fontSize=20, lead
 H2 = ParagraphStyle('h2', parent=BODY, fontName='DejaVu-Bold', fontSize=13, leading=17, textColor=GREEN,
                     spaceBefore=12, spaceAfter=5)
 
-DISCLAIMER = ('A jelentést mesterséges intelligenciával is támogatott szoftver készítette a feltöltött dokumentumokból. '
+DISCLAIMER = ('A dokumentumot mesterséges intelligenciával is támogatott szoftver készítette a feltöltött dokumentumokból. '
               'Nem minősül szakértői, jogi vagy könyvvizsgálói véleménynek; felhasználás előtt ellenőrizd az adatokat.')
 
 SECTIONS = [
@@ -196,7 +196,7 @@ def report_pdf(company, result, flag_sources=None, previous=None):
                 before = previous.get(k)
                 row += [para(show(k, before) if before is not None else '–'), para(change(v[k], before))]
             rows.append(row)
-        widths = [78 * mm, 30 * mm, 24 * mm] + ([22 * mm, 20 * mm] if previous else [])
+        widths = [74 * mm, 30 * mm, 24 * mm] + ([22 * mm, 24 * mm] if previous else [])
         block = [Paragraph(escape(title), H2)]
         if note:
             block.append(para(note, SMALL))
@@ -211,12 +211,12 @@ def report_pdf(company, result, flag_sources=None, previous=None):
         story.append(table([['Terület', 'Javaslat']] + [[para(a), para(b)] for a, b in tips], [36 * mm, 138 * mm]))
     story.append(Paragraph('Feldolgozás során jelzett rendellenességek', H2))
     if result.get('anomaliak'):
-        rows = [['Jelzés', 'Mit jelent és hol']]
+        rows = [['Jelzés', 'Kód és érintett dokumentumok']]
         for code in result['anomaliak']:
             where = (flag_sources or {}).get(code, [])
             more = f'<br/>… és további {len(where) - 6} előfordulás' if len(where) > 6 else ''
             text = f'<b>{escape(labels.get(code, code))}</b>' + ''.join('<br/>• ' + escape(w) for w in where[:6]) + more
-            rows.append([para(code, SMALL), Paragraph(text, SMALL)])
+            rows.append([para(labels.get(code, code), SMALL), Paragraph(text.replace(f'<b>{escape(labels.get(code, code))}</b>', f'<b>{code}</b>'), SMALL)])
         story.append(table(rows, [48 * mm, 126 * mm]))
     else:
         story.append(para('Nem találtunk rendellenességet.', BODY))

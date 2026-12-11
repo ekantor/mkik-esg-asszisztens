@@ -16,6 +16,7 @@ progress{display:block;width:100%;height:12px;accent-color:#21553e}
 .code{color:#5b6b61;font-weight:400;font-size:13px}.zero{margin-top:6px;min-height:36px;background:#eef3ec;color:#193429;border:1px solid #677b6b;border-radius:5px;cursor:pointer}
 .glossary dt{font-weight:700;margin-top:6px}.glossary dd{margin:0 0 4px 0}#issues li small{display:block;color:#5b6b61}
 .local{color:#21553e;font-weight:600}.remote{color:#8a3b00;font-weight:600}
+#previewRows pre,.row pre{white-space:pre-wrap;font-size:13px;background:#f6f8f4;padding:6px;border-radius:4px}
 @media(max-width:600px){main{margin:16px auto;padding:0 12px}section{padding:16px}.review-group{padding:12px}}
 </style><main><small>MKIK · 2025-ös jelentési év</small><h1>Céges ESG-jelentés</h1>
 <p>Töltsd fel a cég 2025-ös számláit, HR- és hulladéknyilvántartását. Az alkalmazás kiszámolja a VSME fenntarthatósági mutatókat, megkérdezi, ami a dokumentumokból nem derül ki, majd elkészíti a jelentést, a beszállítói kérdőívet és az MKIK gépi adatfájlját.</p>
@@ -47,8 +48,9 @@ progress{display:block;width:100%;height:12px;accent-color:#21553e}
 <details id="known" class="review-group"><summary id="knownTitle">Dokumentumból kiolvasott adatok</summary><div id="knownFields"></div></details>
 <p>A javításokból az alkalmazás exportáláskor újraszámítja az összesített mutatókat (teljes energia, kibocsátás, arányok).</p>
 <label>Előző évi MKIK adatfájl összehasonlításhoz (nem kötelező) <input id="previous" type="file" accept=".json"></label>
-<label><input id="approval" type="checkbox" required> Ellenőriztem az éves adatokat, a forrásokat és a megmaradt alapértékeket.</label>
-<button value="zip">Jelentés, kérdőív és adatfájl letöltése (ZIP)</button><button value="json">Csak a gépi adatfájl (MKIK-ESG-2026 JSON)</button><p id="exportStatus" role="status"></p></form></section></main>
+<label><input id="approval" type="checkbox" required> Ellenőriztem az adatokat és a forrásokat, a hiányzó válaszokat kitöltöttem.</label>
+<button value="preview" formnovalidate>Számított mutatók előnézete</button><div id="preview" class="review-group" hidden><h3>Számított mutatók</h3><p><small>A teljes energia, a kibocsátás és az arányok a fenti adatokból, a módszertan képleteivel. Minden sor alatt a levezetés.</small></p><div id="previewRows"></div></div>
+<button value="zip">Jelentés, kérdőív és adatfájl letöltése (ZIP)</button><button value="json">Csak az MKIK-nak beküldendő adatfájl (JSON)</button><p id="exportStatus" role="status"></p></form></section></main>
 <script>
 const el=id=>document.getElementById(id);
 let draft;
@@ -148,7 +150,7 @@ function showReview(next) {
  el('knownTitle').textContent = 'Dokumentumból származó adatok (' + el('knownFields').childElementCount + ')';
  el('known').hidden = !el('knownFields').childElementCount;
  const issues = [...next.warnings.map(text => [text, []]),
-  ...next.flags.map(code => [(flagLabels[code] || code) + ' (' + code + ')', (next.flag_sources || {})[code] || []])];
+  ...next.flags.map(code => [flagLabels[code] || code, (next.flag_sources || {})[code] || []])];
  el('issues').hidden = !issues.length;
  el('warnings').replaceChildren(...issues.map(([text, where]) => {
   const item = document.createElement('li');
@@ -227,8 +229,19 @@ el('upload').onsubmit=async e=>{
  }catch(err){el('status').textContent=err.message}finally{el('review').inert=false;progress.hidden=true;buttons.forEach(b=>b.disabled=false)}
 };
 el('final').onsubmit=async e=>{
- e.preventDefault();let answers={};for(const f of draft.fields){const k=f.id,v=e.target.elements[k].value,missing=!(k in draft.values);if(missing||v!==String(draft.values[k]))answers[k]=f.tipus==='logikai'?v==='true':v}
- const format=e.submitter.value;try{
+ e.preventDefault();let answers={};for(const f of draft.fields){const k=f.id,v=e.target.elements[k].value,missing=!(k in draft.values);if(v==='')continue;if(missing||v!==String(draft.values[k]))answers[k]=f.tipus==='logikai'?v==='true':v}
+ const format=e.submitter.value;
+ if(format==='preview'){
+  for(const k of Object.keys(answers))if(answers[k]===''||answers[k]===undefined)delete answers[k];
+  const missing=draft.fields.filter(f=>!(f.id in draft.values)&&!(f.id in answers)).length;
+  try{const r=await fetch('/company/export',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({token:draft.token,company_id:el('companyId').value||draft.company_id,format,answers,revenue:el('revenue').value||null,green:el('green').value||0})});
+  const p=await r.json();if(!r.ok)throw Error(p.error);
+  el('previewRows').replaceChildren(...Object.keys(p.values).map(k=>{const row=document.createElement('div');row.className='row';const b=document.createElement('strong');b.textContent=p.labels[k]+': '+String(p.values[k]).replace('.',',')+' '+(p.units[k]==='–'?'':p.units[k]);const pre=document.createElement('pre');pre.textContent=p.sources[k];row.append(b,pre);return row}));
+  el('preview').hidden=false;el('exportStatus').textContent=missing?missing+' kérdés még nyitott; az előnézet ezeknél ideiglenes alapértékkel számol.':'';
+  }catch(err){el('exportStatus').textContent=err.message}
+  return;
+ }
+ try{
  let previous=null;const pf=el('previous').files[0];
  if(pf){try{previous=JSON.parse(await pf.text()).ertekek}catch{throw Error('Az előző évi fájl nem olvasható JSON.')}}
  const r=await fetch('/company/export',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({token:draft.token,company_id:el('companyId').value,format,answers,revenue:el('revenue').value,green:el('green').value,previous})});

@@ -501,7 +501,7 @@ class Company:
             liters = num(m['qty'])
             line = text[text.rfind('\n', 0, m.start()) + 1:].split('\n', 1)[0].strip()
             self.add(key, liters * num(FACT[fuel]['kwh']) / 1000,
-                     f'{name} · {line} · {m["qty"]} l × {FACT[fuel]["kwh"]} kWh/l')
+                     f'{name} · {line} · {m["qty"]} l × {str(FACT[fuel]["kwh"]).replace(".", ",")} kWh/l')
             totals[key] += liters
             matched = True
             plate = PLATE.search(text[text.rfind('\n', 0, m.start()) + 1:m.start()])
@@ -716,7 +716,7 @@ def finalize(draft,answers,revenue,green):
     defaults = review_defaults(draft)
     for k, v in defaults['fields'].items():
         values[k] = v
-        sources[k] = 'Jóváhagyott POC-alapérték · a feltöltött adatokból hiányzott'
+        sources[k] = 'Automatikus alapérték (a dokumentumokból nem derült ki, és nem érkezett rá válasz)'
     if green is None:
         green = defaults['green']
     if revenue is None:
@@ -745,13 +745,13 @@ def finalize(draft,answers,revenue,green):
         'E10':(sum(e)-e[1]-green,'E08 − E09'),'E11':(ratio(e[1]+green,sum(e)),'100 × E09 / E08'),
         'G01':(scope1,breakdown([(e[2],'foldgaz','E03 földgáz'),(e[4],'gazolaj','E05 gázolaj'),(e[5],'benzin','E06 benzin'),(e[6],'lpg_kg','E07 PB-gáz')])),
         'G02':(scope2,breakdown([(e[0],'villamos_halozat','E01 hálózati áram'),(e[3],'tavho','E04 távhő')])),'G03':(scope1+scope2,'G01 + G02'),
-        'G04':((scope1+scope2)/num(revenue),f'G03 / {revenue} millió Ft árbevétel'),
+        'G04':((scope1+scope2)/num(revenue),f"G03 / {str(revenue).replace('.', ',')} millió Ft árbevétel"),
         'M04':(ratio(values['M03'],values['M01']),'100 × M03 / M01'),
         'S04':(ratio(values['S01'],values['S03'])*10000,'1 000 000 × S01 / S03'),
         'H07':(ratio(values['H04'],values['H01']),'100 × H04 / H01')}
     if draft.get('revenue') is None and num(revenue) == defaults['revenue']:
         v, source = formulas['G04']
-        formulas['G04'] = (v, source + ' · POC példaárbevétel')
+        formulas['G04'] = (v, source + ' · árbevétel hiányában becsült érték')
     for k,(v,s) in formulas.items():
         values[k]=v
         sources[k]=s

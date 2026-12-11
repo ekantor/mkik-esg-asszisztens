@@ -30,7 +30,7 @@ class Document:
             text = "\n\n".join(f"{location}\n{content}" for location, content in self.sources.items())
             text = redact(text)
             if len(text) > 160_000:
-                raise ValueError("A kinyert szöveg túl hosszú ehhez a POC-hoz.")
+                raise ValueError("A kinyert szöveg túl hosszú a feldolgozáshoz.")
             parts.append({"type": "text", "text": text})
         for location, image in self.images.items():
             encoded = b64encode(image).decode("ascii")
@@ -71,7 +71,7 @@ def read_pdf(data):
     sources, images = {}, {}
     with PDF_LOCK, closing(pdfium.PdfDocument(data)) as pdf:
         if not 1 <= len(pdf) <= MAX_PDF_PAGES:
-            raise ValueError(f"A POC dokumentumonként legfeljebb {MAX_PDF_PAGES} PDF-oldalt dolgoz fel.")
+            raise ValueError(f"Az alkalmazás dokumentumonként legfeljebb {MAX_PDF_PAGES} PDF-oldalt dolgoz fel.")
         for index in range(len(pdf)):
             location = f"oldal:{index + 1}"
             with closing(pdf[index]) as page:
@@ -95,11 +95,11 @@ def read_excel(data):
         for sheet in workbook:
             for index, row in enumerate(sheet.iter_rows(), 1):
                 if index > 2000 or len(row) > 60:
-                    raise ValueError("A POC munkalaponként legfeljebb 2000 sort és 60 oszlopot kezel.")
+                    raise ValueError("Az alkalmazás munkalaponként legfeljebb 2000 sort és 60 oszlopot kezel.")
                 for cell in row:
                     if cell.value is not None:
                         if len(sources) >= MAX_CELLS:
-                            raise ValueError("Az Excel túl sok kitöltött cellát tartalmaz a POC-hoz.")
+                            raise ValueError("Az Excel túl sok kitöltött cellát tartalmaz.")
                         sources[f"{sheet.title}!{cell.coordinate}"] = str(cell.value)
     finally:
         workbook.close()
