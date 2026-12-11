@@ -10,6 +10,7 @@ import unicodedata
 from statistics import median
 
 from .documents import load_document
+from .fuel_check import check_fuel, printed_number
 
 ROOT = Path(__file__).resolve().parents[1]
 PACKAGE = ROOT / 'versenyanyag/MKIK_ESG_versenyzoi_csomag'
@@ -62,6 +63,7 @@ class Company:
         self.sources = defaultdict(list)
         self.evidence = defaultdict(list)
         self.warnings = []
+        self.fuel_checks = []
         self.invoices = {}
         self.replaced = set()
         self.grid = defaultdict(list)
@@ -147,7 +149,15 @@ class Company:
         kind = result['tipus']
         matched = False
         for row in result['tetelek']:
-            role,unit = row['szerep'],(row['egyseg'] or '').lower()
+            role,unit = row['szerep'],(row['egyseg'] or '').strip().lower()
+            liters = None
+            check = check_fuel(row, doc.images)
+            if check:
+                self.fuel_checks.append(dict(check, document=name))
+                liters = printed_number(row['mennyiseg'])
+                if liters is None:
+                    self.warnings.append(f"{name} · {row['forrashely']} · olvashatatlan mennyiség, a sor kimaradt: {row['idezet']}")
+                    continue
             label = row['megnevezes'].lower()
             key = {'aram':'E01','foldgaz':'E03','tavho':'E04','viz':'V01'}.get(kind)
             if role == 'nem_uzemanyag_tetel':
@@ -157,17 +167,25 @@ class Company:
                 key = 'E05' if 'gázolaj' in label or 'dízel' in label else 'E06' if 'benzin' in label else None
                 if key:
                     factor = FACT['gazolaj' if key=='E05' else 'benzin']['kwh']
-                    amount = num(row['mennyiseg'])*num(factor)/1000
+                    if liters is None:
+                        liters = num(row['mennyiseg'])
+                    amount = liters*num(factor)/1000
                     operation = f'× {factor} kWh/l / 1000'
             elif role == 'elszamolt_fogyasztas' and key:
                 amount = num(row['mennyiseg'])
                 operation = 'm³'
                 if key != 'V01':
-                    scale = {'kwh':D('.001'),'mwh':1,'mj':D(1)/3600,'gj':D('.27778')}.get(unit)
-                    if scale is None:
-                        continue
-                    amount *= scale
-                    operation = f'× {scale} MWh/{unit}'
+                    if unit == 'mj':
+                        amount /= 3600
+                        operation = 'MJ / 3600'
+                    else:
+                        scale = {'kwh':D('.001'),'mwh':1,'gj':D('.27778')}.get(unit)
+                        if scale is None:
+                            continue
+                        amount *= scale
+                        operation = f'× {scale} MWh/{unit}'
+                    if (kind, unit) in {('foldgaz','mj'), ('tavho','gj')}:
+                        self.flag('MERTEKEGYSEG_'+unit.upper(), f"{name} · {row['forrashely']} · {row['idezet']} · {operation}")
                 elif unit not in ('m³','m3'):
                     continue
             else:
@@ -194,21 +212,21 @@ class Company:
         number = invoice[1] if invoice else name
         correction = re.search(r'Helyesbített számla (\S+)',text)
         period = re.search(r'időszak\s+(\d{4}\.\d\d\.\d\d)\.?\s*[–-]\s*(\d{4}\.\d\d\.\d\d)',text,re.I)
-        share = D(1)
+        days = total_days = 1
         if period:
             a,b = [date.fromisoformat(x.replace('.','-')) for x in period.groups()]
             days = (min(b,date(2025,12,31))-max(a,date(2025,1,1))).days+1
             if days <= 0:
                 return True
-            share = D(days)/((b-a).days+1)
-            if share != 1:
+            total_days = (b-a).days+1
+            if days != total_days:
                 self.flag('IDOSZAK_ATNYULIK',f'{name} · {a} – {b}, ebből {days} nap a tárgyévben')
         rules = [
             ('E01',r'Elszámolt fogyasztás '+NUMBER+r' kWh',D('.001')),
             ('E03',r'Helyes mennyiség [^\n]*?/ '+NUMBER+r' kWh',D('.001')),
             ('E03',r'Elszámolt (?:energia|hőmennyiség) '+NUMBER+r' kWh',D('.001')),
-            ('E03',r'Elszámolt energia '+NUMBER+r' MJ',D(1)/3600),
-            ('E04',r'(?:Elszámolt (?:hőenergia|energia)|Hőfogyasztás) '+NUMBER+r' GJ',D('.27778')),
+            ('E03',r'Elszámolt energia\s+'+NUMBER+r'\s+MJ',None),
+            ('E04',r'(?:Elszámolt (?:hőenergia|energia|hőmennyiség)|Hőfogyasztás)\s+'+NUMBER+r'\s+GJ',D('.27778')),
             ('V01',r'Vízfogyasztás '+NUMBER+r' m³',D(1)),
             ('E07',r'Targoncagáz palack[^\n]*?\) '+NUMBER+r' db',D('11.5')*num(FACT['lpg_kg']['kwh'])/1000),
         ]
@@ -216,12 +234,14 @@ class Company:
             m=re.search(pattern,text,re.I)
             if not m:
                 continue
-            amount = num(m[1])*scale*share
-            ref = f'{location(m.start())} · {number} · {m[0]} · {m[1]} × {scale}'
+            amount = num(m[1]) / 3600 if scale is None else num(m[1]) * scale
+            operation = '/ 3600' if scale is None else f'× {scale}'
+            ref = f'{location(m.start())} · {number} · {" ".join(m[0].split())} · {m[1]} {operation}'
             if key=='E07':
                 ref += f" (11,5 kg/palack × {FACT['lpg_kg']['kwh']} kWh/kg / 1000)"
-            if share != 1:
-                ref += f' × {days}/{(b-a).days+1} tárgyévi nap'
+            if days != total_days:
+                amount = amount * days / total_days
+                ref += f' × {days}/{total_days} tárgyévi nap'
             if correction:
                 ref += f' · az eredeti {correction[1]} helyébe lép'
             self.invoices[number]=(key,amount,ref)
@@ -230,8 +250,9 @@ class Company:
                 self.flag('HELYESBITO_SZAMLA',ref)
             if key=='E07':
                 self.flag('MERTEKEGYSEG_DARAB_KG',ref)
-            if m[0].endswith(' MJ') or m[0].endswith(' GJ'):
-                self.flag('MERTEKEGYSEG_'+m[0][-2:],ref)
+            unit = m[0][-2:].upper()
+            if unit in ('MJ','GJ'):
+                self.flag('MERTEKEGYSEG_'+unit,ref)
             if key=='E01' and period:
                 meter=re.search(r'Mérő gyári száma (\S+)',text)
                 start=re.search(r'Nyitó mérőállás '+NUMBER+r' kWh',text)
@@ -405,7 +426,7 @@ class Company:
                 'forrasok':{k:'\n'.join(v) for k,v in self.sources.items()},
                 'anomaliak':sorted(self.evidence),'evidence':dict(self.evidence),'warnings':self.warnings,'revenue':self.revenue,
                 'revenue_source':self.revenue_source,'profile':self.profile,
-                'raw':{k:str(v) for k,v in self.values.items()}}
+                'fuel_checks':self.fuel_checks,'raw':{k:str(v) for k,v in self.values.items()}}
 
 
 def typed(key,value):

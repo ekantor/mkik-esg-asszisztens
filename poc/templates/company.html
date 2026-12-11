@@ -171,9 +171,29 @@ function showReview(next) {
  el('anomalyRows').replaceChildren();
  el('anomalies').hidden = !next.flags.length;
  el('anomalyTitle').textContent = 'Felismert anomáliák ('+next.flags.length+')';
- for (const code of next.flags) {
+ const guide = {
+  HIANYZO_SZAMLA:[1,'Két mérőállás között hiányzik egy számlázási időszak. A különbséget hozzáadtuk a fogyasztáshoz.','Vesd össze a két mérőállást, és ellenőrizd a köztes számlát.'],
+  HELYESBITO_SZAMLA:[1,'A helyesbítő számla mennyiségét vettük figyelembe. A hivatkozott eredeti számlát kihagytuk az összegből.','Hasonlítsd össze a bizonylatszámokat és a helyesbített teljes mennyiséget.'],
+  IDOSZAK_ATNYULIK:[1,'Az elszámolási időszak átlépi az évhatárt. Az ismert számlatípusoknál a mennyiséget a 2025-re eső naptári napok arányában számoljuk el.','Ellenőrizd a kezdő- és zárónapot, valamint a számítás levezetésében a tárgyévre jutó hányadot.'],
+  KIUGRO_ERTEK:[1,'A havi fogyasztás vagy a helyben felhasznált napenergia aránya eltér a többi hónap jellemző értékétől. A forrás szerinti értékkel számoltunk.','Nézd meg a megjelölt hónapot a bizonylaton, és ellenőrizd, hogy a kiugrás valós-e.'],
+  SZKENNELT_DOKUMENTUM:[1,'A forrás képként olvasható. Az összesítésbe csak a feldolgozás során felismert és összegezhető tételek kerülnek.','Vesd össze a sorokat a képpel. A kimaradt vagy téves mennyiséget javítsd a megfelelő eredménymezőnél.'],
+  NEM_UZEMANYAG_TETEL:[2,'A kivonaton üzemanyagon kívüli termék vagy szolgáltatás is szerepel. Ezeket a tételeket kihagytuk az üzemanyag-fogyasztásból.','Ellenőrizd a megjelölt termék besorolását.'],
+  FLOTTA_VALTOZAS:[1,'A bizonylatok flottaváltozásra utalnak. Az év közben elszámolt tankolások az éves fogyasztásban szerepelnek.','Ellenőrizd az érintett jármű kivonásának, eladásának vagy más változásának okát és dátumát.'],
+  MERTEKEGYSEG_MJ:[2,'A számlán megadott megajoule-t MWh-ra váltottuk, 3600-zal osztva.','Ellenőrizd az eredeti mennyiséget és a számlán feltüntetett egységet.'],
+  MERTEKEGYSEG_GJ:[2,'A gigajoule-ban megadott energiát a verseny 0,27778 MWh/GJ tényezőjével váltottuk át.','Ellenőrizd a GJ-ban megadott mennyiséget.'],
+  MERTEKEGYSEG_TONNA:[2,'A tonnában rögzített hulladékot közvetlenül hozzáadtuk a tonnában vezetett összesítéshez.','Ellenőrizd az átadási sor mértékegységét és mennyiségét.'],
+  MERTEKEGYSEG_DARAB_KG:[2,'A palackszámot 11,5 kg/palack értékkel tömegre, majd a kiadott energiatényezővel MWh-ra váltottuk.','Egyeztesd a palackok számát és töltőtömegét a számlával.'],
+  MINIMALBER_ALATT:[1,'Legalább egy év végén aktív dolgozó alapbére alacsonyabb a heti órákra arányosított küszöbnél. A J01 válasza ezért nem.','Ellenőrizd a havi bruttó alapbért és a szerződéses heti óraszámot.']
+ };
+ const sortedFlags = [...next.flags].sort((a,b)=>(guide[a]?.[0] ?? 2)-(guide[b]?.[0] ?? 2));
+ for (const code of sortedFlags) {
   const box=element('article','');
   box.append(element('strong',flagLabels[code] || code),element('small',' · '+code));
+  if (guide[code]) {
+   const [priority, impact, action] = guide[code];
+   box.append(element('p',priority===1?'Kiemelt ellenőrzés':'Besorolás vagy átváltás ellenőrzése'),element('p',impact),element('p',action));
+  }
+  if (code==='SZKENNELT_DOKUMENTUM') showFuelChecks(box,next);
   const evidence=next.evidence[code] || [];
   if (evidence.length) {
    box.append(sourceLine(evidence[0]));
@@ -241,6 +261,27 @@ function link(text, url) {
  const a = element('a',text);
  a.href = url; a.target = '_blank'; a.rel = 'noopener';
  return a;
+}
+function showFuelChecks(box,data) {
+ const checks = data.fuel_checks || [];
+ if (!checks.length) {
+  box.append(element('p','Egyetlen képi üzemanyagsorhoz sem készült számtani ellenőrzés.'));
+  return;
+ }
+ const problems = checks.filter(c=>c.status!=='match');
+ box.append(element('strong','Üzemanyagsorok · '+(checks.length-problems.length)+' kerekítésen belül, '+
+  checks.filter(c=>c.status==='mismatch').length+' eltér, '+checks.filter(c=>c.status==='missing').length+' hiányos.'));
+ box.append(element('p','A kiolvasott liter és bruttó egységár szorzatát a kiolvasott bruttó sorösszeggel vetjük össze. A határ figyelembe veszi a liter és az egységár századra, valamint a sorösszeg egész forintra kerekítését.'));
+ for (const c of problems) {
+  const block = element('details','');
+  block.append(element('summary',(c.status==='missing'?'Hiányos sor':'Eltérő sorösszeg')+' · '+c.quote),
+   sourceLine(c.document+' · '+(c.page || 'ismeretlen oldal')),element('p',c.message));
+  const index = data.documents.indexOf(c.document)+1;
+  if (index && /^oldal:[0-9]+$/.test(c.page)) {
+   block.append(link('Forráskép megnyitása','/company/source/'+data.token+'/'+index+'/page/'+c.page.slice(6)));
+  }
+  box.append(block);
+ }
 }
 function sourceLine(line) {
    const row = element('p','');

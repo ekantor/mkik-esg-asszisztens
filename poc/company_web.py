@@ -15,7 +15,7 @@ from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer
 import reportlab
 
 from .company import COMPANIES, MixedCompanies, CAT, DERIVED, FIELDS, QUESTIONS, Company, finalize, review_defaults, num, PACKAGE, resource
-from .documents import MAX_FILE
+from .documents import MAX_FILE, load_document
 from .model import ChatModel
 
 site=Blueprint('company',__name__)
@@ -158,7 +158,7 @@ def import_events(cid, use_ai, documents):
     yield {'type': 'result', 'draft': dict(
         token=token, count=count, company_id=c.cid, company_source=c.company_source,
         defaults=review_defaults(draft), values=draft['ertekek'], warnings=draft['warnings'],
-        documents=names, report_questions=report_questions(draft), sources=draft['forrasok'], flags=draft['anomaliak'], evidence=draft['evidence'], revenue=c.revenue,
+        documents=names, fuel_checks=draft['fuel_checks'], report_questions=report_questions(draft), sources=draft['forrasok'], flags=draft['anomaliak'], evidence=draft['evidence'], revenue=c.revenue,
         fields=[v for k, v in FIELDS.items() if k not in DERIVED],
     )}
 
@@ -176,17 +176,28 @@ def pdf(title,lines):
     return buf.getvalue()
 
 
-@site.get('/company/source/<token>/<int:index>')
-def source_document(token,index):
+@site.get('/company/source/<token>/<int:index>', defaults={'page':None})
+@site.get('/company/source/<token>/<int:index>/page/<int:page>')
+def source_document(token,index,page):
     if not re.fullmatch('[a-f0-9]{32}',token):
         return '',404
     root = Path(STORE.name)
     try:
-        names = json.loads((root/token).read_text())['documents']
+        draft = json.loads((root/token).read_text())
+        names = draft['documents']
         if not 1 <= index <= len(names):
             return '',404
-        response = send_file(root/(token+'-sources')/str(index), as_attachment=True,
-                             download_name=Path(names[index-1]).name, mimetype='application/octet-stream')
+        path = root/(token+'-sources')/str(index)
+        filename = Path(names[index-1]).name
+        if page is None:
+            response = send_file(path, as_attachment=True, download_name=filename, mimetype='application/octet-stream')
+        else:
+            if not any(c['document']==names[index-1] and c['page']==f'oldal:{page}'
+                       for c in draft.get('fuel_checks', [])):
+                return '',404
+            image = load_document(filename, path.read_bytes()).images[f'oldal:{page}']
+            response = send_file(BytesIO(image), mimetype='image/jpeg')
+
         response.headers.update({'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff'})
         return response
     except (OSError, KeyError):

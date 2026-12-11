@@ -11,6 +11,7 @@ from PIL import Image
 from pypdfium2 import PdfiumError
 
 from .documents import MAX_FILE, load_document
+from .fuel_check import check_fuel
 from .model import ChatModel, ModelError
 
 
@@ -58,6 +59,7 @@ def annotate_sources(result, document):
             "forrásrészlet nem igazolt"
         )
 
+        item["fuel_check"] = check_fuel(item, document.images)
         item["kwh"] = None
         if not found or item["szerep"] != "elszamolt_fogyasztas":
             continue

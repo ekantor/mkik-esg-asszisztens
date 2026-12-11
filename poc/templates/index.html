@@ -119,6 +119,11 @@
         source.textContent = `${item.forrashely} · ${item.idezet}`;
         const confidence = document.createElement("small");
         confidence.textContent = item.forras_allapota; source.append(confidence);
+        if (item.fuel_check) {
+          const check = document.createElement("small");
+          check.textContent = ({match:"Egyezik", mismatch:"Eltér", missing:"Hiányos"})[item.fuel_check.status] + " · " + item.fuel_check.message;
+          source.append(check);
+        }
         row.insertCell().textContent = item.kwh ?? "—";
         return row;
       }));
