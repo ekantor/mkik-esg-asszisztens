@@ -28,7 +28,7 @@ progress{display:block;width:100%;height:12px;accent-color:#21553e}
 <dt>Helyesbítő számla</dt><dd>Egy korábbi, hibás számlát javító számla. Az alkalmazás csak a javított mennyiséget számolja.</dd></dl></details>
 <section><h2>Dokumentumok feltöltése</h2><form id="upload">
 
-<label>Dokumentumok vagy egy cég ZIP-csomagja <input name="docs" type="file" multiple accept=".pdf,.jpg,.jpeg,.png,.xlsx,.json,.zip"></label>
+<label>Dokumentumok (PDF, kép, Excel, NAV Online Számla XML) vagy egy cég ZIP-csomagja <input name="docs" type="file" multiple accept=".pdf,.jpg,.jpeg,.png,.xlsx,.json,.xml,.zip"></label>
 <label>Teljes cégmappa <input id="folder" type="file" multiple webkitdirectory></label>
 <label><input name="ai" type="checkbox" {% if not ready %}disabled{% endif %}> Szkennelt és ismeretlen formátumú dokumentumok MI-értelmezése · {{model}} ({{host}})</label>
 <small>{% if not ready %}Nincs beállított MI-modell: a dokumentumokat a gépen futó szabályok olvassák, adat nem hagyja el a gépet. A szkennelt képeket ilyenkor kézzel kell pótolni.{% elif local %}<span class="local">Helyi modell:</span> a dokumentumok tartalma nem hagyja el ezt a gépet/hálózatot.{% else %}<span class="remote">Külső szolgáltató:</span> bekapcsolva a szkennelt vagy ismeretlen dokumentumok szövege és képe a(z) {{host}} szolgáltatóhoz kerül. Az ismert számlákat és táblázatokat mindig helyben dolgozzuk fel.{% endif %}</small><p>

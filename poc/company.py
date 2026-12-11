@@ -183,6 +183,51 @@ class Period(NamedTuple):
     correction: bool
 
 
+NAV_UNITS = {'KWH': 'kWh', 'LITER': 'l', 'CUBIC_METER': 'm³', 'PIECE': 'db', 'KILOGRAM': 'kg', 'TON': 't'}
+
+
+def nav_invoice_text(data):
+    """NAV Online Számla (3.0) XML számla átalakítása a helyi számlaolvasó szöveges formájára."""
+    import base64
+    from xml.etree import ElementTree
+    if len(data) > 5 * 1024 * 1024 or b'<!DOCTYPE' in data[:2048] or b'<!ENTITY' in data:
+        raise ValueError('Nem támogatott XML.')
+    root = ElementTree.fromstring(data)
+
+    def strip(tree):
+        for element in tree.iter():
+            element.tag = element.tag.split('}')[-1]
+        return tree
+
+    root = strip(root)
+    encoded = root.find('.//invoiceData')
+    if encoded is not None and (encoded.text or '').strip():
+        root = strip(ElementTree.fromstring(base64.b64decode(encoded.text)))
+
+    def get(path):
+        node = root.find('.//' + path)
+        return (node.text or '').strip() if node is not None else ''
+
+    if not get('invoiceNumber'):
+        raise ValueError('Nem NAV Online Számla XML.')
+    lines = [get('supplierName'), 'NAV Online Számla adatai', f"Számla sorszáma {get('invoiceNumber')}",
+             f"Vevő {get('customerName')}"]
+    if get('originalInvoiceNumber'):
+        lines.append(f"Helyesbített számla {get('originalInvoiceNumber')}")
+    start, end = get('invoiceDeliveryPeriodStart'), get('invoiceDeliveryPeriodEnd')
+    if start and end:
+        lines.append(f'Elszámolási időszak {start} – {end}')
+    for line in root.iter('line'):
+        description = (line.findtext('lineDescription') or '').strip()
+        quantity = (line.findtext('quantity') or '').strip()
+        unit = (line.findtext('unitOfMeasure') or '').strip()
+        unit = line.findtext('unitOfMeasureOwn') or unit if unit == 'OWN' else NAV_UNITS.get(unit, unit)
+        if description and quantity:
+            prefix = 'Helyes mennyiség ' if get('originalInvoiceNumber') else ''
+            lines.append(f'{prefix}{description} {quantity} {unit.strip()}')
+    return '\n'.join(lines)
+
+
 COMPANIES = {company['azonosito']: company['cegnev'] for company in CAT['cegek']}
 
 
@@ -270,6 +315,13 @@ class Company:
             for key, prop in [('T01','osszterulet_m2'),('T02','burkolt_beepitett_terulet_m2')]:
                 if sites and all(s.get(prop) is not None for s in sites):
                     self.set(key,sum(num(s[prop]) for s in sites),f'{name} · {prop}')
+            return
+        if path.suffix.lower() == '.xml':
+            text = nav_invoice_text(data)
+            for buyer in re.finditer(r'^Vevő (.+)$', text, re.M):
+                self.record_company(buyer[1], f'{name} · NAV Online Számla vevő')
+            if not self.invoice(name + ' · NAV Online Számla', text):
+                raise ValueError('A NAV-számla tételei között nem találtunk energia-, víz- vagy üzemanyag-mennyiséget.')
             return
         doc = load_document(name, data)
         if path.suffix.lower() == '.xlsx':

@@ -13,12 +13,13 @@ from flask import Blueprint, Response, jsonify, render_template, request, send_f
 
 from .company import COMPANIES, MixedCompanies, CAT, DERIVED, FIELDS, Company, finalize, review_defaults
 from .reports import questionnaire_pdf, report_pdf
+from .vsme_export import vsme_xlsx
 from .documents import MAX_FILE
 from .model import ChatModel
 
 site=Blueprint('company',__name__)
 STORE=TemporaryDirectory(prefix='mkik-poc-')
-ALLOWED={'.pdf','.xlsx','.json','.png','.jpg','.jpeg'}
+ALLOWED={'.pdf','.xlsx','.json','.png','.jpg','.jpeg','.xml'}
 SAMPLE_DIR=Path(__file__).resolve().parents[1]/'versenyanyag/MKIK_ESG_versenyzoi_csomag/mintacegek'
 
 
@@ -164,6 +165,7 @@ def export():
         z.writestr('kimenet.json',encoded)
         z.writestr('jelentes.pdf',report_pdf(company,result,draft.get('anomalia_forrasok'),previous))
         z.writestr('kerdoiv.pdf',questionnaire_pdf(company,result))
+        z.writestr('vsme_alapmodul.xlsx',vsme_xlsx(company,result,d.get('revenue') or draft.get('revenue')))
     buf.seek(0)
     return send_file(buf,download_name=stem+'.zip',as_attachment=True,mimetype='application/zip')
 

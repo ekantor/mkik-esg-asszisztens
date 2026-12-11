@@ -88,6 +88,25 @@ class InvoiceParsingTest(unittest.TestCase):
         self.assertMWh(c, 'E03', 20 + 100 * 36 / 3.6 / 1000)
         self.assertIn('HIANYZO_SZAMLA', c.flags)
 
+    def test_nav_online_invoice_xml(self):
+        xml = '''<?xml version="1.0" encoding="UTF-8"?>
+<InvoiceData xmlns="http://schemas.nav.gov.hu/OSA/3.0/data" xmlns:base="http://schemas.nav.gov.hu/OSA/3.0/base">
+ <invoiceNumber>TAV-2025-0001</invoiceNumber>
+ <invoiceMain><invoice><invoiceHead>
+  <supplierInfo><supplierName>Városi Távhőszolgáltató Zrt.</supplierName></supplierInfo>
+  <customerInfo><customerName>Precízfém Kft.</customerName></customerInfo>
+  <invoiceDetail><invoiceDeliveryPeriodStart>2025-01-01</invoiceDeliveryPeriodStart>
+   <invoiceDeliveryPeriodEnd>2025-01-31</invoiceDeliveryPeriodEnd></invoiceDetail>
+ </invoiceHead><invoiceLines><line><lineDescription>Hődíj</lineDescription><quantity>85.4</quantity>
+  <unitOfMeasure>OWN</unitOfMeasure><unitOfMeasureOwn>GJ</unitOfMeasureOwn></line></invoiceLines>
+ </invoice></invoiceMain></InvoiceData>'''.encode()
+        company = Company()
+        company.ingest('tavho.xml', xml)
+        company.finish()
+        self.assertEqual(company.cid, '02')
+        self.assertMWh(company, 'E04', 85.4 * 0.27778)
+        self.assertIn('MERTEKEGYSEG_GJ', company.flags)
+
     def test_invoice_kind(self):
         self.assertEqual(invoice_kind("PB-Minta Palackforgalmazó Bt.\nGáz"), 'pb')
         self.assertEqual(invoice_kind("Kárpát Minta Gázszolgáltató Zrt.\nFöldgázszámla"), 'gaz')
