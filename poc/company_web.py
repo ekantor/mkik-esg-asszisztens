@@ -4,16 +4,13 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from uuid import uuid4
 from zipfile import ZipFile, is_zipfile
-from xml.sax.saxutils import escape
+import re
+import unicodedata
 
 from flask import Blueprint, Response, jsonify, render_template, request, send_file
-from reportlab.lib.styles import getSampleStyleSheet
-from reportlab.pdfbase import pdfmetrics
-from reportlab.pdfbase.ttfonts import TTFont
-from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer
-import reportlab
 
-from .company import COMPANIES, MixedCompanies, CAT, DERIVED, FIELDS, QUESTIONS, Company, finalize, review_defaults
+from .company import COMPANIES, MixedCompanies, CAT, DERIVED, FIELDS, Company, finalize, review_defaults
+from .reports import questionnaire_pdf, report_pdf
 from .documents import MAX_FILE
 from .model import ChatModel
 
@@ -122,22 +119,9 @@ def import_events(cid, use_ai, documents):
     yield {'type': 'result', 'draft': dict(
         token=token, count=count, company_id=c.cid, company_source=c.company_source,
         defaults=review_defaults(draft), values=draft['ertekek'], warnings=draft['warnings'],
-        sources=draft['forrasok'], flags=draft['anomaliak'], revenue=c.revenue,
+        sources=draft['forrasok'], flags=draft['anomaliak'], flag_sources=draft['anomalia_forrasok'], revenue=c.revenue,
         fields=[v for k, v in FIELDS.items() if k not in DERIVED],
     )}
-
-
-def pdf(title,lines):
-    buf=BytesIO()
-    style=getSampleStyleSheet()['BodyText']
-    font=Path(reportlab.__file__).parent/'fonts/Vera.ttf'
-    pdfmetrics.registerFont(TTFont('Vera',str(font)))
-    style.fontName='Vera'
-    story=[Paragraph(escape(title),style),Spacer(1,14)]
-    for line in lines:
-        story.append(Paragraph(escape(str(line)),style))
-    SimpleDocTemplate(buf,title=title).build(story)
-    return buf.getvalue()
 
 
 @site.post('/company/export')
@@ -158,26 +142,22 @@ def export():
     except (ValueError,TypeError,KeyError,ArithmeticError,OSError) as e:
         return jsonify(error=str(e)[:300]),400
     encoded=json.dumps(result,ensure_ascii=False,indent=2).encode()
+    company=COMPANIES[result['ceg']]
+    stem=f"MKIK-ESG-2025-{result['ceg']}-{slug(company)}"
     if d.get('format')=='json':
-        return send_file(BytesIO(encoded),download_name='MKIK-'+draft['ceg']+'.json',as_attachment=True,mimetype='application/json')
-    vals=result['ertekek']
-    qmap='P01 P02 E08 E11 G01 G02 V01 H01 H02 H07 T03 M01 M04 S01 S02 P03 J03 J06 P04 K20 P05 P06'.split()
-    def hu(v):
-        return ('igen' if v else 'nem') if isinstance(v,bool) else str(v)
-    def metric(k):
-        f=FIELDS[k]
-        return f"{k} · {f['megnevezes']}: {hu(vals[k])} {f['mertekegyseg']}"
-    company=next(c['cegnev'] for c in CAT['cegek'] if c['azonosito']==result['ceg'])
-    lines=[company,'2025 · MKIK-versenyminta · VSME-mutatószámok','Mesterséges intelligenciával is támogatott versenyprototípus. Nem szakértői tanácsadás.']
-    lines.extend(metric(k) for k in FIELDS)
-    questions=[company,'2025 · MKIK-versenykérdőív, K01–K22','Fiktív adatokon készült versenyminta.']
-    for q,k in zip(QUESTIONS,qmap):
-        answer=vals['C01']>0 or vals['C02']>0 if k=='K20' else vals[k]
-        questions.append(f"{q['id']} · {q['kerdes']} — {hu(answer)} {q.get('mertekegyseg','')}")
+        return send_file(BytesIO(encoded),download_name=stem+'.json',as_attachment=True,mimetype='application/json')
+    previous=d.get('previous')
+    if previous is not None and not (isinstance(previous,dict) and all(k in FIELDS for k in previous)):
+        return jsonify(error='Az előző évi fájl nem MKIK-ESG-2026 formátumú.'),400
     buf=BytesIO()
     with ZipFile(buf,'w') as z:
         z.writestr('kimenet.json',encoded)
-        z.writestr('jelentes.pdf',pdf('Fenntarthatósági jelentés',lines))
-        z.writestr('kerdoiv.pdf',pdf('Beszállítói ESG-kérdőív',questions))
+        z.writestr('jelentes.pdf',report_pdf(company,result,draft.get('anomalia_forrasok'),previous))
+        z.writestr('kerdoiv.pdf',questionnaire_pdf(company,result))
     buf.seek(0)
-    return send_file(buf,download_name='MKIK-'+result['ceg']+'.zip',as_attachment=True,mimetype='application/zip')
+    return send_file(buf,download_name=stem+'.zip',as_attachment=True,mimetype='application/zip')
+
+
+def slug(text):
+    folded=unicodedata.normalize('NFKD',text)
+    return re.sub(r'[^A-Za-z0-9]+','_',''.join(c for c in folded if not unicodedata.combining(c))).strip('_')
