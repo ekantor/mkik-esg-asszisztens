@@ -1,5 +1,7 @@
 from base64 import b64encode
 from contextlib import closing
+import os
+import re
 from dataclasses import dataclass
 from io import BytesIO
 from pathlib import Path
@@ -26,6 +28,7 @@ class Document:
         parts = []
         if self.sources:
             text = "\n\n".join(f"{location}\n{content}" for location, content in self.sources.items())
+            text = redact(text)
             if len(text) > 160_000:
                 raise ValueError("A kinyert szöveg túl hosszú ehhez a POC-hoz.")
             parts.append({"type": "text", "text": text})
@@ -36,6 +39,25 @@ class Document:
                 {"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{encoded}"}},
             ])
         return parts
+
+
+REDACTIONS = [
+    (re.compile(r"\b\d{8}-\d-\d{2}\b"), "[adószám]"),
+    (re.compile(r"\b\d{8}-\d{8}(?:-\d{8})?\b"), "[bankszámla]"),
+    (re.compile(r"\bHU\d{2}(?: ?\d{4}){6}\b"), "[IBAN]"),
+    (re.compile(r"[\w.+-]+@[\w-]+\.[\w.]+"), "[e-mail]"),
+    (re.compile(r"(?:\+36|06)[ -/]?\d{1,2}[ -/]?\d{3}[ -]?\d{3,4}"), "[telefon]"),
+    (re.compile(r"^((?:Vevő|Ügyfél|Megrendelő|Név|Munkavállaló)\s*:?\s*)[^\n]+", re.M | re.I), r"\1[kitakarva]"),
+]
+
+
+def redact(text):
+    """Személyes és azonosító adatok kitakarása, mielőtt szöveg kerül a modellhez (MODEL_REDACT=0 kikapcsolja)."""
+    if os.getenv("MODEL_REDACT", "1") == "0":
+        return text
+    for pattern, replacement in REDACTIONS:
+        text = pattern.sub(replacement, text)
+    return text
 
 
 def as_jpeg(image):

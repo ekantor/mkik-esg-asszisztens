@@ -239,7 +239,8 @@ def report_pdf(company, result, flag_sources=None, previous=None):
     rows = [['Mező', 'Forrás']]
     for k in FIELDS:
         text = str(sources.get(k, ''))
-        lines = text.splitlines()
+        lines = sorted(text.splitlines(), key=lambda l: not l.startswith(('FIGYELEM', 'KIHAGYVA')))
+        text = '\n'.join(lines)
         if len(lines) > 4:
             text = '\n'.join(lines[:4]) + f'\n… és további {len(lines) - 4} tétel (a JSON-ban teljes)'
         rows.append([para(f"{k} · {FIELDS[k]['megnevezes']}"), Paragraph(escape(text).replace('\n', '<br/>'), SMALL)])

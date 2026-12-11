@@ -228,6 +228,16 @@ def nav_invoice_text(data):
     return '\n'.join(lines)
 
 
+FAILED_HINTS = [
+    (('uzemanyag', 'tankol', 'kivonat'), ('E05', 'E06', 'E07')),
+    (('foldgaz', 'gazszamla'), ('E03',)),
+    (('villamos', 'aram'), ('E01',)),
+    (('tavho', 'futes'), ('E04',)),
+    (('viz',), ('V01',)),
+    (('pb', 'palack'), ('E07',)),
+    (('hulladek',), ('H01', 'H02', 'H03', 'H04', 'H05', 'H06')),
+]
+
 COMPANIES = {company['azonosito']: company['cegnev'] for company in CAT['cegek']}
 
 
@@ -267,6 +277,8 @@ class Company:
         self.fuel_plates = set()
         self.fuel_months = defaultdict(D)
         self.fleet_plates = None
+        self.fleet_source = ''
+        self.failed = []
 
     def flags_for(self, code, source):
         """Anomália rögzítése a kiváltó dokumentummal együtt."""
@@ -487,8 +499,9 @@ class Company:
                 continue
             key, fuel = factor
             liters = num(m['qty'])
+            line = text[text.rfind('\n', 0, m.start()) + 1:].split('\n', 1)[0].strip()
             self.add(key, liters * num(FACT[fuel]['kwh']) / 1000,
-                     f'{name} · {m[0].strip()} · {FACT[fuel]["kwh"]} kWh/l')
+                     f'{name} · {line} · {m["qty"]} l × {FACT[fuel]["kwh"]} kWh/l')
             totals[key] += liters
             matched = True
             plate = PLATE.search(text[text.rfind('\n', 0, m.start()) + 1:m.start()])
@@ -558,6 +571,7 @@ class Company:
                 for i,v in enumerate(sums,1):
                     self.set(f'H{i:02}',v,src+' · átadások tonnában, kezelési kód szerint')
             elif headers.get('A')=='Rendszám / azonosító':
+                self.fleet_source=name
                 self.fleet_plates=(self.fleet_plates or set())|{str(r['Rendszám / azonosító']).strip() for r in data if r.get('Rendszám / azonosító')}
                 for r in data:
                     if re.search(r'elad|értékesít|kivon|selejt|forgalomba|új beszerzés|2025[.-]\d',str(r),re.I):
@@ -601,10 +615,18 @@ class Company:
         for number,(key,value,source) in self.invoices.items():
             if number not in self.replaced:
                 self.add(key,value,source)
+            else:
+                self.sources[key].append(f'KIHAGYVA (helyesbítő számla felülírja): {source}')
+        for failed in self.failed:
+            lowered=normalized_name(failed)
+            for words,keys in FAILED_HINTS:
+                if any(w in lowered for w in words):
+                    for key in keys:
+                        self.sources[key].append(f'FIGYELEM: kimaradt, fel nem dolgozott dokumentum: {failed}')
         self.check_periods()
         if self.fleet_plates is not None and self.fuel_plates - self.fleet_plates:
             for plate in sorted(self.fuel_plates - self.fleet_plates):
-                self.flags_for('FLOTTA_VALTOZAS', f'{plate} · tankolt az üzemanyag-kivonatokon, de az év végi flottalistán nem szerepel')
+                self.flags_for('FLOTTA_VALTOZAS', f'{plate} · tankolt az üzemanyag-kivonatokon, de a flottalistán ({self.fleet_source}) nem szerepel')
         months=sorted(self.fuel_months.items())
         for month in neighbour_outliers([(MONTHS[m-1],v) for m,v in months if m-1 in range(12)],3):
             self.flags_for('KIUGRO_ERTEK', f'Üzemanyag-kivonat · {month} · havi literösszeg')
@@ -653,6 +675,16 @@ class Company:
                     for r in monthly:
                         if r.value>2*median(values):
                             self.flags_for('KIUGRO_ERTEK',f'{r.name} · a havi medián több mint kétszerese')
+
+
+def breakdown(parts):
+    """Energiahordozónkénti levezetés: MWh × kg CO2e/kWh = t CO2e."""
+    rows=[]
+    for mwh,fuel,label in parts:
+        f=FACT[fuel]
+        factor=num(f['kgco2e'])/num(f['kwh'])
+        rows.append(f'{label}: {mwh:.3f} MWh × {factor:.4f} kg CO2e/kWh = {mwh*factor:.3f} t CO2e')
+    return '\n'.join(rows)
 
 
 def typed(key,value):
@@ -711,8 +743,8 @@ def finalize(draft,answers,revenue,green):
     formulas={
         'E08':(sum(e),'E01–E07 összege'),'E09':(e[1]+green,f'E02 + igazolt zöldáram ({green} MWh)'),
         'E10':(sum(e)-e[1]-green,'E08 − E09'),'E11':(ratio(e[1]+green,sum(e)),'100 × E09 / E08'),
-        'G01':(scope1,'E03, E05, E06, E07 × a kiadott tüzelőanyag-tényezők (PB kg)'),
-        'G02':(scope2,'E01 és E04 × hálózati és távhő tényező'),'G03':(scope1+scope2,'G01 + G02'),
+        'G01':(scope1,breakdown([(e[2],'foldgaz','E03 földgáz'),(e[4],'gazolaj','E05 gázolaj'),(e[5],'benzin','E06 benzin'),(e[6],'lpg_kg','E07 PB-gáz')])),
+        'G02':(scope2,breakdown([(e[0],'villamos_halozat','E01 hálózati áram'),(e[3],'tavho','E04 távhő')])),'G03':(scope1+scope2,'G01 + G02'),
         'G04':((scope1+scope2)/num(revenue),f'G03 / {revenue} millió Ft árbevétel'),
         'M04':(ratio(values['M03'],values['M01']),'100 × M03 / M01'),
         'S04':(ratio(values['S01'],values['S03'])*10000,'1 000 000 × S01 / S03'),

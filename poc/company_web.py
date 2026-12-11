@@ -1,10 +1,11 @@
 from io import BytesIO
 import json
+import logging
 import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from uuid import uuid4
-from zipfile import ZipFile, is_zipfile
+from zipfile import BadZipFile, ZipFile, is_zipfile
 import re
 import time
 import unicodedata
@@ -15,9 +16,10 @@ from .company import COMPANIES, MixedCompanies, CAT, DERIVED, FIELDS, Company, f
 from .reports import questionnaire_pdf, report_pdf
 from .vsme_export import vsme_xlsx
 from .documents import MAX_FILE
-from .model import ChatModel
+from .model import ChatModel, ModelError
 
 site=Blueprint('company',__name__)
+log=logging.getLogger(__name__)
 STORE=TemporaryDirectory(prefix='mkik-poc-')
 ALLOWED={'.pdf','.xlsx','.json','.png','.jpg','.jpeg','.xml'}
 SAMPLE_DIR=Path(__file__).resolve().parents[1]/'versenyanyag/MKIK_ESG_versenyzoi_csomag/mintacegek'
@@ -62,6 +64,11 @@ def files():
             yield f.filename,data
 
 
+@site.before_app_request
+def expire_drafts():
+    cleanup_drafts()
+
+
 @site.get('/')
 def home():
     m=ChatModel()
@@ -79,7 +86,7 @@ def process():
     # Multipart streams are closed at request teardown, before the response is iterated.
     try:
         documents = [(name, data) for name, data in files() if 'referencia' not in name.lower()]
-    except Exception as e:
+    except (ValueError, OSError, BadZipFile) as e:
         return jsonify(error=str(e)[:250]), 400
     events = import_events(cid, use_ai, documents)
     if request.accept_mimetypes.best_match(['application/json', 'application/x-ndjson']) == 'application/x-ndjson':
@@ -94,6 +101,13 @@ def process():
             return jsonify(error=event['error']), 400
         if event['type'] == 'result':
             return jsonify(event['draft'])
+
+
+def friendly(error):
+    """Felhasználónak szóló magyar hibaüzenet; a technikai részlet a szervernaplóba kerül."""
+    if isinstance(error, (ValueError, ModelError)):
+        return str(error)[:250]
+    return 'A dokumentum nem dolgozható fel automatikusan (' + type(error).__name__ + '). Add meg kézzel az érintett adatot.'
 
 
 def cleanup_drafts(max_age=2 * 3600):
@@ -117,15 +131,18 @@ def import_events(cid, use_ai, documents):
                 c.ingest(name,data,model)
             except MixedCompanies:
                 raise
-            except Exception as e:
-                c.warnings.append(f'{name} · {str(e)[:250]}')
+            except Exception as e:  # egy hibás dokumentum ne állítsa le a teljes csomagot
+                log.warning('Dokumentum feldolgozási hiba: %s', name, exc_info=True)
+                c.warnings.append(f'{name} · {friendly(e)}')
+                c.failed.append(name)
         yield {'type': 'finalizing', 'count': count}
         draft = c.finish()
         token = uuid4().hex
         cleanup_drafts()
         (Path(STORE.name) / token).write_text(json.dumps(draft))
-    except Exception as e:
-        yield {'type': 'error', 'error': str(e)[:250]}
+    except Exception as e:  # a hibát a felületen magyarul jelezzük
+        log.exception('Csomagfeldolgozási hiba')
+        yield {'type': 'error', 'error': friendly(e)}
         return
     yield {'type': 'result', 'draft': dict(
         token=token, count=count, company_id=c.cid, company_source=c.company_source,

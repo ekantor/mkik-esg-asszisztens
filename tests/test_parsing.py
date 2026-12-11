@@ -107,6 +107,14 @@ class InvoiceParsingTest(unittest.TestCase):
         self.assertMWh(company, 'E04', 85.4 * 0.27778)
         self.assertIn('MERTEKEGYSEG_GJ', company.flags)
 
+    def test_redaction_before_model(self):
+        from poc.documents import redact
+        text = redact("Vevő PapírPont Nyomda Kft.\nAdószám: 99100071-2-03\nE-mail: info@pelda.hu\nElszámolt energia 1 000 kWh")
+        self.assertNotIn('99100071', text)
+        self.assertNotIn('PapírPont', text)
+        self.assertNotIn('info@pelda.hu', text)
+        self.assertIn('1 000 kWh', text)
+
     def test_invoice_kind(self):
         self.assertEqual(invoice_kind("PB-Minta Palackforgalmazó Bt.\nGáz"), 'pb')
         self.assertEqual(invoice_kind("Kárpát Minta Gázszolgáltató Zrt.\nFöldgázszámla"), 'gaz')
