@@ -115,6 +115,30 @@ class InvoiceParsingTest(unittest.TestCase):
         self.assertNotIn('info@pelda.hu', text)
         self.assertIn('1 000 kWh', text)
 
+    def test_day_and_night_tariffs_are_summed(self):
+        c = run("Villamosenergia-számla\n" + HEAD.format(n=1, m=2) +
+                "Nappali (csúcs) fogyasztás 4 000 kWh\nÉjszakai (völgy) fogyasztás 2 000 kWh\nÁtlagos napi fogyasztás 214 kWh/nap\n")
+        self.assertMWh(c, 'E01', 6)
+
+    def test_heating_and_hot_water_are_summed(self):
+        c = run("Távhőszámla\n" + HEAD.format(n=1, m=2) + "Fűtési hőfogyasztás 70 GJ\nHMV hőfogyasztás 15,432 GJ\n")
+        self.assertMWh(c, 'E04', 85.432 * 0.27778)
+
+    def test_gross_calorific_value_wording(self):
+        c = run("Földgázszámla\n" + HEAD.format(n=1, m=2) + "Felhasznált gáz 843 m³\nElszámolási égéshő 34,12 MJ/m³\n")
+        self.assertMWh(c, 'E03', 843 * 34.12 / 3.6 / 1000)
+
+    def test_period_with_em_dash_and_spaces(self):
+        c = run("Villamosenergia-számla\nSzámla sorszáma X-1\nElszámolási időszak 2025. 12. 01. — 2026. 01. 31.\n"
+                "Elszámolt fogyasztás 6 200 kWh\n")
+        self.assertMWh(c, 'E01', 6.2 * 31 / 62)
+
+    def test_difference_only_correction_is_added(self):
+        original = "Villamosenergia-számla\n" + HEAD.format(n=3, m=3) + "Elszámolt fogyasztás 6 191 kWh\n"
+        fix = ("Villamosenergia-számla\nHelyesbítő számla\nSzámla sorszáma X-3H\nHelyesbített számla X-3\n"
+               "Elszámolási időszak 2025.03.01. – 2025.03.28.\nElszámolt fogyasztás változása −1 000 kWh\n")
+        self.assertMWh(run(original, fix), 'E01', 5.191)
+
     def test_invoice_kind(self):
         self.assertEqual(invoice_kind("PB-Minta Palackforgalmazó Bt.\nGáz"), 'pb')
         self.assertEqual(invoice_kind("Kárpát Minta Gázszolgáltató Zrt.\nFöldgázszámla"), 'gaz')
