@@ -1,26 +1,28 @@
 from io import BytesIO
 import json
-import re
+import logging
+import shutil
+import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from uuid import uuid4
-from zipfile import ZipFile, is_zipfile
-from xml.sax.saxutils import escape
+from zipfile import BadZipFile, ZipFile, is_zipfile
+import re
+import time
+import unicodedata
 
 from flask import Blueprint, Response, jsonify, render_template, request, send_file
-from reportlab.lib.styles import getSampleStyleSheet
-from reportlab.pdfbase import pdfmetrics
-from reportlab.pdfbase.ttfonts import TTFont
-from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer
-import reportlab
 
-from .company import COMPANIES, MixedCompanies, CAT, DERIVED, FIELDS, QUESTIONS, Company, finalize, review_defaults, num, PACKAGE, resource
+from .company import CAT, COMPANIES, DERIVED, FIELDS, PACKAGE, Company, MixedCompanies, finalize, num, review_defaults, typed
 from .documents import MAX_FILE, load_document
-from .model import ChatModel
+from .model import ChatModel, ModelError
+from .reports import questionnaire_pdf, report_pdf
+from .vsme_export import vsme_xlsx
 
 site=Blueprint('company',__name__)
+log=logging.getLogger(__name__)
 STORE=TemporaryDirectory(prefix='mkik-poc-')
-ALLOWED={'.pdf','.xlsx','.json','.png','.jpg','.jpeg'}
+ALLOWED={'.pdf','.xlsx','.json','.png','.jpg','.jpeg','.xml'}
 SAMPLE_DIR=Path(__file__).resolve().parents[1]/'versenyanyag/MKIK_ESG_versenyzoi_csomag/mintacegek'
 
 
@@ -30,7 +32,6 @@ DEPENDENCIES = {
     'G02':['E01','E04'], 'G03':['G01','G02'], 'G04':['G03','revenue'],
     'M04':['M03','M01'], 'S04':['S01','S03'], 'H07':['H04','H01'],
 }
-SECTIONS = resource('tamogato_anyagok/vsme_alapmodul_adatpontok_egyszerusitett.json')
 REPORT_QUESTIONS = {
     'B1':'Milyen fenntarthatósági tanúsítványokkal rendelkezik a cég?',
     'B2':'Mely szabályzatok nyilvánosak, milyen intézkedéseket terveztek?',
@@ -54,7 +55,6 @@ def files():
     if not uploads:
         if request.form.get('sample')!='yes':
             raise ValueError('Válassz fájlokat, mappát vagy mintacéggel történő indítást.')
-        import os
         root=Path(os.getenv('SAMPLE_DIR',SAMPLE_DIR))
         folder=next(root.glob(request.form['cid']+'_*'),None)
         if folder is None:
@@ -89,12 +89,17 @@ def files():
             yield f.filename,data
 
 
+@site.before_app_request
+def expire_drafts():
+    cleanup_drafts()
+
+
 @site.get('/')
 def home():
     m=ChatModel()
     return render_template('company.html', companies=CAT['cegek'], catalog=FIELDS, model=m.model, host=m.hostname,
                            flag_labels={a['kod']: a['jelentes'] for a in CAT['anomalia_kodok']},
-                           ready=bool(m.key) or not m.openai)
+                           ready=bool(m.key) or not m.openai, local=m.local)
 
 
 @site.post('/company/import')
@@ -106,7 +111,7 @@ def process():
     # Multipart streams are closed at request teardown, before the response is iterated.
     try:
         documents = [(name, data) for name, data in files() if 'referencia' not in name.lower()]
-    except Exception as e:
+    except (ValueError, OSError, BadZipFile) as e:
         return jsonify(error=str(e)[:250]), 400
     events = import_events(cid, use_ai, documents)
     if request.accept_mimetypes.best_match(['application/json', 'application/x-ndjson']) == 'application/x-ndjson':
@@ -123,8 +128,31 @@ def process():
             return jsonify(event['draft'])
 
 
+def friendly(error):
+    """Felhasználónak szóló magyar hibaüzenet; a technikai részlet a szervernaplóba kerül."""
+    if isinstance(error, (ValueError, ModelError)):
+        return str(error)[:250]
+    return 'A dokumentum nem dolgozható fel automatikusan (' + type(error).__name__ + '). Add meg kézzel az érintett adatot.'
+
+
+def cleanup_drafts(max_age=2 * 3600):
+    """A feldolgozott vázlatok legfeljebb két óráig maradnak a szerver ideiglenes mappájában."""
+    now = time.time()
+    for path in Path(STORE.name).iterdir():
+        if not re.fullmatch('[a-f0-9]{32}', path.name):
+            continue
+        try:
+            if now - path.stat().st_mtime > max_age:
+                path.unlink(missing_ok=True)
+                shutil.rmtree(path.with_name(path.name + '-sources'), ignore_errors=True)
+        except FileNotFoundError:
+            continue
+
+
 def import_events(cid, use_ai, documents):
     c = Company(cid)
+    folder = None
+    saved = False
     try:
         model = ChatModel() if use_ai else None
         count = len(documents)
@@ -146,34 +174,31 @@ def import_events(cid, use_ai, documents):
                 c.ingest(name,data,model)
             except MixedCompanies:
                 raise
-            except Exception as e:
-                c.warnings.append(f'{name} · {str(e)[:250]}')
+            except Exception as e:  # egy hibás dokumentum ne állítsa le a teljes csomagot
+                log.warning('Dokumentum feldolgozási hiba: %s', name, exc_info=True)
+                c.warnings.append(f'{name} · {friendly(e)}')
+                c.failed.append(name)
         yield {'type': 'finalizing', 'count': count}
         draft = c.finish()
         draft['documents'] = names
-        (Path(STORE.name) / token).write_text(json.dumps(draft))
-    except Exception as e:
-        yield {'type': 'error', 'error': str(e)[:250]}
+        pending = folder / 'draft.json'
+        pending.write_text(json.dumps(draft))
+        pending.replace(Path(STORE.name) / token)
+        saved = True
+    except Exception as e:  # a hibát a felületen magyarul jelezzük
+        log.exception('Csomagfeldolgozási hiba')
+        yield {'type': 'error', 'error': friendly(e)}
         return
+    finally:
+        if folder is not None and not saved:
+            shutil.rmtree(folder, ignore_errors=True)
     yield {'type': 'result', 'draft': dict(
         token=token, count=count, company_id=c.cid, company_source=c.company_source,
         defaults=review_defaults(draft), values=draft['ertekek'], warnings=draft['warnings'],
-        documents=names, fuel_checks=draft['fuel_checks'], report_questions=report_questions(draft), sources=draft['forrasok'], flags=draft['anomaliak'], evidence=draft['evidence'], revenue=c.revenue,
+        documents=names, fuel_checks=draft['fuel_checks'], report_questions=report_questions(draft),
+        revenue_source=draft['revenue_source'], sources=draft['forrasok'], flags=draft['anomaliak'], evidence=draft['evidence'], revenue=c.revenue,
         fields=[v for k, v in FIELDS.items() if k not in DERIVED],
     )}
-
-
-def pdf(title,lines):
-    buf=BytesIO()
-    style=getSampleStyleSheet()['BodyText']
-    font=Path(reportlab.__file__).parent/'fonts/Vera.ttf'
-    pdfmetrics.registerFont(TTFont('Vera',str(font)))
-    style.fontName='Vera'
-    story=[Paragraph(escape(title),style),Spacer(1,14)]
-    for line in lines:
-        story.append(Paragraph(escape(str(line)),style))
-    SimpleDocTemplate(buf,title=title).build(story)
-    return buf.getvalue()
 
 
 @site.get('/company/source/<token>/<int:index>', defaults={'page':None})
@@ -229,7 +254,9 @@ def required_checks(draft, answers, green, notes):
 @site.post('/company/preview',defaults={'preview':True})
 @site.post('/company/export',defaults={'preview':False})
 def export(preview):
-    d=request.get_json(silent=True) or {}
+    d=request.get_json(silent=True)
+    if not isinstance(d, dict):
+        return jsonify(error='Hibás ellenőrzési adatok.'),400
     token=str(d.get('token',''))
     if len(token)!=32 or not all(c in '0123456789abcdef' for c in token):
         return jsonify(error='Érvénytelen feldolgozás.'),400
@@ -250,15 +277,15 @@ def export(preview):
             raise ValueError('Hibás jelentéskiegészítés.')
         confirmed = set(checks)
         exact = {}
-        result = finalize(draft, answers,d.get('revenue'),d.get('green'),trace=exact,confirmed=confirmed)
+        defaults = review_defaults(draft)
+        revenue = defaults['revenue'] if d.get('revenue') is None else d['revenue']
+        green = defaults['green'] if d.get('green') is None else d['green']
+        result = finalize(draft, answers,revenue,green,trace=exact,confirmed=confirmed)
         required = required_checks(draft, answers, d.get('green'), notes)
         if preview:
-            defaults = review_defaults(draft)
-            revenue = d.get('revenue',defaults['revenue'])
-            green = d.get('green',defaults['green'])
             sources = dict(result['forrasok'])
             for key in answers:
-                if key in draft['forrasok']:
+                if key in draft['ertekek']:
                     sources[key] += '\nEredeti beolvasás: '+str(draft['ertekek'][key])+'\n'+draft['forrasok'][key]
             sources['revenue'] = draft.get('revenue_source') or 'Forrás nélküli példaárbevétel'
             if num(revenue)!=num(defaults['revenue']):
@@ -274,45 +301,36 @@ def export(preview):
             raise ValueError('Minden felismert anomáliát külön meg kell erősíteni.')
         if d.get('approved') is not True:
             raise ValueError('A végső jóváhagyás szükséges az exporthoz.')
+        if d.get('format') not in ('json', 'zip', None):
+            raise ValueError('Ismeretlen exportformátum.')
+        previous = d.get('previous')
+        if previous is not None:
+            if not isinstance(previous, dict) or any(k not in FIELDS for k in previous):
+                raise ValueError('Az előző évi fájl nem MKIK-adatfájl.')
+            previous = {k: typed(k, v) for k, v in previous.items() if v is not None}
     except (ValueError,TypeError,KeyError,ArithmeticError,OSError) as e:
         return jsonify(error=str(e)[:300]),400
     encoded=json.dumps(result,ensure_ascii=False,indent=2).encode()
+    company=COMPANIES[result['ceg']]
+    stem=f"MKIK-ESG-2025-{result['ceg']}-{slug(company)}"
     if d.get('format')=='json':
-        return send_file(BytesIO(encoded),download_name='MKIK-'+draft['ceg']+'.json',as_attachment=True,mimetype='application/json')
-    vals=result['ertekek']
-    qmap='P01 P02 E08 E11 G01 G02 V01 H01 H02 H07 T03 M01 M04 S01 S02 P03 J03 J06 P04 K20 P05 P06'.split()
-    def hu(v):
-        return ('igen' if v else 'nem') if isinstance(v,bool) else str(v)
-    def metric(k):
-        f=FIELDS[k]
-        return f"{k} · {f['megnevezes']}: {hu(vals[k])} {f['mertekegyseg']}"
-    company=next(c['cegnev'] for c in CAT['cegek'] if c['azonosito']==result['ceg'])
-    lines=[company,'2025 · MKIK-versenyminta · VSME-mutatószámok','Mesterséges intelligenciával is támogatott versenyprototípus. Nem szakértői tanácsadás.']
-    profile = draft.get('profile',{})
-    groups = {'B1':[], 'B2':[k for k in FIELDS if k.startswith('P')], 'B3':[k for k in FIELDS if k[0] in 'EG'],
-              'B4':[], 'B5':['T01','T02','T03'],'B6':['V01']}
-    for section,prefix in [('B7','H'),('B8','M'),('B9','S'),('B10','J'),('B11','C')]:
-        groups[section] = [k for k in FIELDS if k.startswith(prefix)]
-    for section, keys in groups.items():
-        lines.append(section+' · '+SECTIONS[section]['cim'])
-        if section=='B1':
-            for key,title in PROFILE_LABELS.items():
-                lines.append(title+' · '+(profile.get(key) or notes.get(key,'').strip() or 'Nincs megadott adat'))
-            lines.extend([f"Nettó árbevétel (millió Ft) · {d.get('revenue',review_defaults(draft)['revenue'])}",
-                          metric('M01')])
-        lines.extend(metric(k) for k in keys)
-        if section == 'B10':
-            lines.append('A J01 mutató a verseny 2025-ös, heti 40 órára vetített 290 800 Ft-os minimálbérküszöbét vizsgálja. A munkakörönkénti garantált bérminimum külön vizsgálatot igényel.')
-        if section in REPORT_QUESTIONS:
-            lines.append(REPORT_QUESTIONS[section]+' '+(notes.get(section,'').strip() or 'Nincs megadott adat.'))
-    questions=[company,'2025 · MKIK-versenykérdőív, K01–K22','Fiktív adatokon készült versenyminta.']
-    for q,k in zip(QUESTIONS,qmap):
-        answer=vals['C01']>0 or vals['C02']>0 if k=='K20' else vals[k]
-        questions.append(f"{q['id']} · {q['kerdes']} — {hu(answer)} {q.get('mertekegyseg','')}")
+        return send_file(BytesIO(encoded),download_name=stem+'.json',as_attachment=True,mimetype='application/json')
+    profile = {key: (draft.get('profile', {}).get(key) or notes.get(key, '').strip())
+               for key in PROFILE_LABELS}
+    profile_rows = [(label, profile[key]) for key, label in PROFILE_LABELS.items()]
+    profile_rows.append(('Nettó árbevétel (millió Ft)', str(num(revenue))))
+    disclosures = {key: (title, notes.get(key, '').strip()) for key, title in REPORT_QUESTIONS.items()}
     buf=BytesIO()
     with ZipFile(buf,'w') as z:
         z.writestr('kimenet.json',encoded)
-        z.writestr('jelentes.pdf',pdf('Fenntarthatósági jelentés',lines))
-        z.writestr('kerdoiv.pdf',pdf('Beszállítói ESG-kérdőív',questions))
+        z.writestr('jelentes.pdf',report_pdf(company,result,draft.get('evidence'),previous,
+                                           profile=profile_rows, disclosures=disclosures))
+        z.writestr('kerdoiv.pdf',questionnaire_pdf(company,result))
+        z.writestr('vsme_alapmodul.xlsx',vsme_xlsx(company,result,num(revenue),disclosures=disclosures,profile=profile_rows[:-1]))
     buf.seek(0)
-    return send_file(buf,download_name='MKIK-'+result['ceg']+'.zip',as_attachment=True,mimetype='application/zip')
+    return send_file(buf,download_name=stem+'.zip',as_attachment=True,mimetype='application/zip')
+
+
+def slug(text):
+    folded=unicodedata.normalize('NFKD',text)
+    return re.sub(r'[^A-Za-z0-9]+','_',''.join(c for c in folded if not unicodedata.combining(c))).strip('_')

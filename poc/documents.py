@@ -1,5 +1,7 @@
 from base64 import b64encode
 from contextlib import closing
+import os
+import re
 from dataclasses import dataclass
 from io import BytesIO
 from pathlib import Path
@@ -13,7 +15,7 @@ from PIL import Image
 
 MAX_FILE = 8 * 1024 * 1024
 MAX_PDF_PAGES = 6
-MAX_CELLS = 1800
+MAX_CELLS = 40000
 PDF_LOCK = Lock()
 
 
@@ -26,8 +28,9 @@ class Document:
         parts = []
         if self.sources:
             text = "\n\n".join(f"{location}\n{content}" for location, content in self.sources.items())
+            text = redact(text)
             if len(text) > 160_000:
-                raise ValueError("A kinyert szöveg túl hosszú ehhez a POC-hoz.")
+                raise ValueError("A kinyert szöveg túl hosszú a feldolgozáshoz.")
             parts.append({"type": "text", "text": text})
         for location, image in self.images.items():
             encoded = b64encode(image).decode("ascii")
@@ -36,6 +39,25 @@ class Document:
                 {"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{encoded}"}},
             ])
         return parts
+
+
+REDACTIONS = [
+    (re.compile(r"\b\d{8}-\d-\d{2}\b"), "[adószám]"),
+    (re.compile(r"\b\d{8}-\d{8}(?:-\d{8})?\b"), "[bankszámla]"),
+    (re.compile(r"\bHU\d{2}(?: ?\d{4}){6}\b"), "[IBAN]"),
+    (re.compile(r"[\w.+-]+@[\w-]+\.[\w.]+"), "[e-mail]"),
+    (re.compile(r"(?:\+36|06)[ -/]?\d{1,2}[ -/]?\d{3}[ -]?\d{3,4}"), "[telefon]"),
+    (re.compile(r"^((?:Vevő|Ügyfél|Megrendelő|Név|Munkavállaló)\s*:?\s*)[^\n]+", re.M | re.I), r"\1[kitakarva]"),
+]
+
+
+def redact(text):
+    """Személyes és azonosító adatok kitakarása, mielőtt szöveg kerül a modellhez (MODEL_REDACT=0 kikapcsolja)."""
+    if os.getenv("MODEL_REDACT", "1") == "0":
+        return text
+    for pattern, replacement in REDACTIONS:
+        text = pattern.sub(replacement, text)
+    return text
 
 
 def as_jpeg(image):
@@ -49,7 +71,7 @@ def read_pdf(data):
     sources, images = {}, {}
     with PDF_LOCK, closing(pdfium.PdfDocument(data)) as pdf:
         if not 1 <= len(pdf) <= MAX_PDF_PAGES:
-            raise ValueError(f"A POC dokumentumonként legfeljebb {MAX_PDF_PAGES} PDF-oldalt dolgoz fel.")
+            raise ValueError(f"Az alkalmazás dokumentumonként legfeljebb {MAX_PDF_PAGES} PDF-oldalt dolgoz fel.")
         for index in range(len(pdf)):
             location = f"oldal:{index + 1}"
             with closing(pdf[index]) as page:
@@ -72,12 +94,12 @@ def read_excel(data):
     try:
         for sheet in workbook:
             for index, row in enumerate(sheet.iter_rows(), 1):
-                if index > 120 or len(row) > 40:
-                    raise ValueError("A POC munkalaponként legfeljebb 120 sort és 40 oszlopot kezel.")
+                if index > 2000 or len(row) > 60:
+                    raise ValueError("Az alkalmazás munkalaponként legfeljebb 2000 sort és 60 oszlopot kezel.")
                 for cell in row:
                     if cell.value is not None:
                         if len(sources) >= MAX_CELLS:
-                            raise ValueError("Az Excel túl sok kitöltött cellát tartalmaz a POC-hoz.")
+                            raise ValueError("Az Excel túl sok kitöltött cellát tartalmaz.")
                         sources[f"{sheet.title}!{cell.coordinate}"] = str(cell.value)
     finally:
         workbook.close()

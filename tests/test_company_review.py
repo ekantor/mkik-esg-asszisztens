@@ -55,7 +55,7 @@ class CompanyReviewTest(unittest.TestCase):
         response = self.client.post("/company/export", json=payload)
         self.assertEqual(response.status_code, 200)
         with ZipFile(BytesIO(response.data)) as archive:
-            self.assertEqual(set(archive.namelist()), {"kimenet.json", "kerdoiv.pdf", "jelentes.pdf"})
+            self.assertEqual(set(archive.namelist()), {"kimenet.json", "kerdoiv.pdf", "jelentes.pdf", "vsme_alapmodul.xlsx"})
             result = json.loads(archive.read("kimenet.json"))
         self.assertEqual(len(result["ertekek"]), 54)
         self.assertIs(result["ertekek"]["P01"], True)

@@ -6,4 +6,5 @@ COPY scripts/versenycsomag.py scripts/
 RUN python scripts/versenycsomag.py
 COPY poc poc
 EXPOSE 8501
-CMD ["flask", "--app", "poc.app", "run", "--host=0.0.0.0", "--port=8501"]
+# Egy folyamat, több szál: a feldolgozott vázlatok a folyamat ideiglenes mappájában vannak.
+CMD ["gunicorn", "--bind", "0.0.0.0:8501", "--workers", "1", "--threads", "8", "--timeout", "900", "poc.app:app"]

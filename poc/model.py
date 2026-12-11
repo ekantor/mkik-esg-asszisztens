@@ -91,6 +91,18 @@ def local_openai_key():
     return None
 
 
+def is_local_host(host):
+    """Igaz, ha a végpont ezen a gépen vagy a helyi hálózaton fut (pl. Ollama, vLLM, LM Studio)."""
+    import ipaddress
+    if host in {"localhost", "host.docker.internal", "ollama"} or host.endswith((".local", ".internal", ".lan")):
+        return True
+    try:
+        address = ipaddress.ip_address(host)
+    except ValueError:
+        return False
+    return address.is_loopback or address.is_private
+
+
 class ChatModel:
     def __init__(self):
         self.base_url = os.getenv("MODEL_BASE_URL", "https://api.openai.com/v1").rstrip("/")
@@ -105,6 +117,7 @@ class ChatModel:
             raise ModelError("A modell végpontja érvénytelen.")
         self.hostname = hostname.hostname
         self.openai = self.hostname in {"api.openai.com", "eu.api.openai.com"}
+        self.local = is_local_host(self.hostname)
         self.key = os.getenv("MODEL_API_KEY")
         if self.openai and not self.key:
             self.key = os.getenv("OPENAI_API_KEY") or local_openai_key()

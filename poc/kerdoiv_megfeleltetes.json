@@ -1,0 +1,75 @@
+{
+  "nev": "MKIK-versenykérdőív, K01–K22",
+  "_leiras": "Kérdőívsablon-megfeleltetés: kérdésazonosító → MKIK-ESG-2026 mező. Másik kérdőívhez másold le, írd át, és a KERDOIV_SABLON környezeti változóban add meg az útvonalát. Szabálytípusok: {\"mezo\": \"E08\"} vagy {\"barmelyik_pozitiv\": [\"C01\", \"C02\"]}.",
+  "kerdesek": {
+    "K01": {
+      "mezo": "P01"
+    },
+    "K02": {
+      "mezo": "P02"
+    },
+    "K03": {
+      "mezo": "E08"
+    },
+    "K04": {
+      "mezo": "E11"
+    },
+    "K05": {
+      "mezo": "G01"
+    },
+    "K06": {
+      "mezo": "G02"
+    },
+    "K07": {
+      "mezo": "V01"
+    },
+    "K08": {
+      "mezo": "H01"
+    },
+    "K09": {
+      "mezo": "H02"
+    },
+    "K10": {
+      "mezo": "H07"
+    },
+    "K11": {
+      "mezo": "T03"
+    },
+    "K12": {
+      "mezo": "M01"
+    },
+    "K13": {
+      "mezo": "M04"
+    },
+    "K14": {
+      "mezo": "S01"
+    },
+    "K15": {
+      "mezo": "S02"
+    },
+    "K16": {
+      "mezo": "P03"
+    },
+    "K17": {
+      "mezo": "J03"
+    },
+    "K18": {
+      "mezo": "J06"
+    },
+    "K19": {
+      "mezo": "P04"
+    },
+    "K20": {
+      "barmelyik_pozitiv": [
+        "C01",
+        "C02"
+      ]
+    },
+    "K21": {
+      "mezo": "P05"
+    },
+    "K22": {
+      "mezo": "P06"
+    }
+  }
+}

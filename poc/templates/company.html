@@ -1,57 +1,198 @@
-<!doctype html><html lang="hu"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>MKIK · ESG jelentés</title>
+<!doctype html><html lang="hu"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>ESG-jelentés asszisztens · MKIK</title>
 <style>
-*{box-sizing:border-box}body{margin:0;background:#f3f5ef;color:#193429;font:16px/1.5 system-ui,sans-serif}main{max-width:980px;margin:42px auto;padding:0 20px}h1{font-size:clamp(34px,6vw,57px);letter-spacing:-.05em;line-height:1.04;margin:.4em 0}section{border:1px solid #c9d4c9;border-radius:12px;padding:24px;background:white;margin:20px 0}h2{font-size:22px;margin-top:0}label{display:block;margin:10px 0}button,select,input{font:inherit}button{background:#21553e;color:white;border:0;border-radius:6px;padding:10px 16px;cursor:pointer;margin:4px}button:disabled{opacity:.5}input,select{max-width:100%;padding:5px}small{color:#48604e}summary{cursor:pointer}details{margin:7px 0;color:#526357;font-size:14px;overflow-wrap:anywhere}pre{white-space:pre-wrap;max-height:200px;overflow:auto}[hidden]{display:none!important}
-progress{display:block;width:100%;height:12px;accent-color:#21553e}
-#status{overflow-wrap:anywhere}
+:root{--fg:#10231d;--muted:#5d6f68;--line:#dde5e1;--bg:#f5f8f6;--panel:#fff;--acc:#0b6e62;--acc-dark:#08564d;--acc-soft:#e7f4f1;--accent2:#2bb39f;
+--warn:#8a5a00;--warnbg:#fff8e6;--warnline:#f3d58b;--err:#a3261b;--errbg:#fdf1ef;--errline:#f2c2bb;--ok:#1d7a3e;--okbg:#eef8f1;--okline:#bfe5cb;--r:14px}
+*{box-sizing:border-box}
+body{margin:0;font:16px/1.55 "Segoe UI",system-ui,-apple-system,Roboto,sans-serif;color:var(--fg);background:var(--bg)}
+[hidden]{display:none!important}
+a{color:var(--acc)}
+:focus-visible{outline:3px solid var(--accent2);outline-offset:2px;border-radius:6px}
+.topbar{background:linear-gradient(100deg,#0b6e62,#0a4f47);color:#fff;padding:14px 32px;display:flex;align-items:center;gap:16px;flex-wrap:wrap}
+.topbar .brand{font-weight:700;font-size:18px}
+.topbar .sub{opacity:.82;font-size:14px}
+.topbar .aipill{margin-left:auto;font-size:13px;background:rgba(255,255,255,.15);padding:6px 12px;border-radius:999px}
+main{max-width:1180px;margin:0 auto;padding:28px 32px 80px}
+h1{font-size:30px;line-height:1.2;margin:4px 0 8px;letter-spacing:-.01em}
+h2{font-size:20px;margin:30px 0 12px}
+h3{font-size:17px;margin:0 0 8px}
+p{max-width:75ch}
+.muted{color:var(--muted)} small,.small{font-size:14px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:var(--r);padding:20px 22px;margin:14px 0;box-shadow:0 1px 2px rgba(16,35,29,.04)}
+.note{padding:12px 16px;border-radius:12px;margin:12px 0;border:1px solid transparent}
+.note.warn{background:var(--warnbg);border-color:var(--warnline)}.note.ok{background:var(--okbg);border-color:var(--okline)}.note.info{background:var(--acc-soft);border-color:#b9ddd6}
+button,select,input{font:inherit;color:inherit}
+button{display:inline-flex;align-items:center;gap:8px;min-height:44px;padding:0 18px;border-radius:10px;border:1px solid var(--acc);background:var(--acc);color:#fff;font-weight:600;cursor:pointer}
+button:hover{background:var(--acc-dark)}
+button:disabled{opacity:.5;cursor:progress}
+button.sec,.zero{background:#fff;color:var(--fg);border:1px solid var(--line)}
+button.sec:hover,.zero:hover{background:var(--acc-soft);border-color:var(--acc)}
+summary{cursor:pointer;font-weight:600;color:var(--acc)}
+pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:220px;overflow:auto;font:13.5px/1.5 "Segoe UI",system-ui,sans-serif;background:#f3f7f5;border-radius:8px;padding:8px 12px;margin:6px 0 0}
+.b{display:inline-block;font-size:12.5px;padding:2px 10px;border-radius:999px;background:#eef2f0;color:#33463f;font-weight:600;white-space:nowrap}
+.b.todo{background:var(--errbg);color:var(--err)}.b.warn{background:var(--warnbg);color:var(--warn)}.b.ok{background:var(--okbg);color:var(--ok)}
+/* Feltöltés */
+.drop{display:block;margin:18px 0 12px;padding:54px 20px;border:2px dashed #9db2aa;border-radius:18px;background:var(--panel);text-align:center;cursor:pointer;transition:background .15s,border-color .15s}
+.drop:hover,.drop.over{border-color:var(--acc);background:var(--acc-soft)}
+.drop .icon{font-size:44px;line-height:1}
+.drop b{display:block;font-size:20px;margin:8px 0 4px}
+.drop input{position:absolute;width:1px;height:1px;opacity:0}
+#chosen{display:block;font-weight:600;color:var(--acc);margin-top:8px}
+.uploadbar{display:flex;flex-wrap:wrap;gap:12px;align-items:center}
+.folder input{position:absolute;width:1px;height:1px;opacity:0}
+.folder span{display:inline-flex;align-items:center;gap:8px;min-height:44px;padding:0 18px;border-radius:10px;border:1px solid var(--line);background:#fff;font-weight:600;cursor:pointer}
+.folder:focus-within span{outline:3px solid var(--accent2);outline-offset:2px}
+.settings{margin-top:16px}
+.settings .card{margin-top:10px}
+.ai{display:flex;gap:10px;align-items:flex-start}
+.ai input{width:20px;height:20px;margin:3px 0 0;flex:none}
+.privacy{display:block;margin:6px 0 0 30px;color:var(--muted)}
+.local{color:var(--ok);font-weight:700}.remote{color:var(--warn);font-weight:700}
+.sample label{display:inline-block;margin-right:10px}
+.sample select{min-height:44px;padding:0 10px;border:1px solid var(--line);border-radius:10px;background:#fff;margin-left:6px}
+progress{display:block;width:100%;height:8px;accent-color:var(--accent2);margin:10px 0}
+#status{font-weight:600;overflow-wrap:anywhere}
+.howto{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:14px;margin-top:22px}
+.howto .card{margin:0}.howto .ic{font-size:22px}
+/* Áttekintés */
+.company{display:flex;align-items:center;gap:16px;margin-top:0}
+.company .ic{font-size:30px}
+.company h2{margin:0;font-size:24px}
+.company .restart{margin-left:auto}
+.tabs{display:flex;gap:4px;flex-wrap:wrap;margin:16px 0 20px;padding:5px;background:var(--panel);border:1px solid var(--line);border-radius:var(--r)}
+.tabs button{min-height:40px;background:transparent;border:0;color:var(--muted);font-weight:500;padding:0 14px;border-radius:9px}
+.tabs button:hover{background:var(--bg);color:var(--fg)}
+.tabs button[aria-selected=true]{background:var(--acc);color:#fff;font-weight:600}
+.tabs button[aria-selected=true] .b{background:rgba(255,255,255,.25);color:#fff}
+.steps{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px}
+.step{border:1px solid var(--line);border-radius:var(--r);padding:14px 16px;background:var(--panel)}
+.step strong{display:block;margin-bottom:4px}
+.step.done{border-color:var(--okline);background:var(--okbg)}.step.done strong::before{content:"✓ ";color:var(--ok)}
+.step.todo{border-color:var(--errline);background:var(--errbg)}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:14px}
+.kpi{margin:0}
+.kpi .ic{width:38px;height:38px;border-radius:10px;background:var(--acc-soft);display:grid;place-items:center;font-size:20px;margin-bottom:10px}
+.kpi .v{font-size:27px;font-weight:700;letter-spacing:-.02em;font-variant-numeric:tabular-nums}
+.kpi .v span{font-size:14px;font-weight:600;color:var(--muted);margin-left:4px}
+.kpi .l{color:var(--muted);font-size:14px}
+/* Kérdések, adatok */
+.missing{border-color:var(--warnline);background:#fffdf6}
+.row{padding:14px 0;border-top:1px solid #edf1ef;overflow-wrap:anywhere}
+.row:first-of-type{border-top:0}
+.row > label{display:block;font-weight:600;margin:0 0 6px}
+.row input,.row select{display:block;width:min(100%,20rem);min-height:44px;padding:0 12px;background:#fff;border:1px solid #b9c7c1;border-radius:10px}
+.row input:focus,.row select:focus{outline:2px solid var(--accent2);border-color:transparent}
+.row small{display:block;margin-top:6px;color:var(--muted)}
+.code{color:var(--muted);font-weight:400;font-size:13px}
+.zero{min-height:36px;margin-top:8px;font-weight:500;font-size:14px}
+#known summary{font-size:17px}
+.row .check{display:flex;align-items:flex-start;gap:8px;margin:10px 0 0;font-weight:400}
+.row input[type=checkbox],#anomalyRows input[type=checkbox]{display:inline-block;width:18px;min-height:0;height:18px;margin:3px 4px 0 0;vertical-align:top;accent-color:var(--acc)}
+#anomalyRows article{overflow-wrap:anywhere}
+#anomalyRows article p{margin:8px 0}
+#anomalyRows article label{display:block;margin-top:12px}
+.metric{padding:10px 0;border-top:1px solid var(--line);overflow-wrap:anywhere}
+.metric > div{padding:0 12px}
+.trace-lines p{margin:6px 0}
+#issues ul{margin:0;padding:0;list-style:none}
+#issues li{padding:12px 16px;border-radius:12px;margin:10px 0;background:var(--warnbg);border:1px solid var(--warnline);overflow-wrap:anywhere}
+#issues li small{display:block;color:var(--muted);font-size:13.5px;margin-top:3px}
+.finish > label{display:flex;gap:10px;align-items:flex-start;margin:14px 0;font-weight:600}
+.finish > label input[type=checkbox]{width:20px;height:20px;margin-top:3px;flex:none}
+.finish .prev{display:block;font-weight:400;color:var(--muted)}
+.finish .prev input{display:block;margin-top:6px}
+.actions{display:flex;flex-wrap:wrap;gap:10px}
+#exportStatus{font-weight:600}
+.glossary dl{display:grid;grid-template-columns:max-content 1fr;gap:6px 18px;margin:10px 0 0}
+.glossary dt{font-weight:700}.glossary dd{margin:0}
+@media (max-width:700px){.topbar{padding:12px 16px}.topbar .aipill{margin-left:0}main{padding:18px 14px 60px}.company{flex-wrap:wrap}.company .restart{margin-left:0}.glossary dl{grid-template-columns:1fr}}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+<header class="topbar"><span class="brand">🌿 ESG-jelentés asszisztens</span><span class="sub">VSME alapmodul · beszállítói kérdőív · MKIK</span>
+<span class="aipill">🤖 Mesterséges intelligenciát alkalmazó eszköz – a kimenet nem szakértői tanácsadás</span></header>
+<main>
+{% if ready and not local %}<div class="note warn"><b>Adatvédelem:</b> ha bekapcsolod az MI-értelmezést, a szkennelt vagy ismeretlen dokumentumok a(z) {{host}} szolgáltatóhoz kerülnek. Az ismert számlákat és táblázatokat mindig ezen a gépen dolgozzuk fel.</div>{% endif %}
 
-.review-group{padding:16px;border:1px solid #c9d4c9;border-radius:8px;margin:16px 0}
-.missing{background:#fff7e2;border:2px solid #965705;border-left-width:6px;color:#422b09}
-.review-group h3{margin:0}.review-group label{display:block;font-weight:600;margin:8px 0}
-.row{border-top:1px solid #d5ccba;padding:10px 0;overflow-wrap:anywhere}
-.row input,.row select{display:block;width:min(100%,19rem);min-height:44px;background:white;border:1px solid #677b6b;border-radius:5px}
-.row small{display:block;font-weight:400}.missing small{color:#674315}
-:focus-visible{outline:3px solid #145bab;outline-offset:3px}
-#known summary{font-weight:600;padding:4px}#issues{padding:12px 16px;border-left:4px solid #965705;background:#faf5eb}#issues ul{padding-left:22px;overflow-wrap:anywhere}
-@media(max-width:600px){main{margin:16px auto;padding:0 12px}section{padding:16px}.review-group{padding:12px}}
-.row input[type=checkbox]{display:inline;width:1.2em;min-height:0;height:1.2em;vertical-align:middle}
-.row .check{font-weight:400}.metric{border-bottom:1px solid #d5dfd5;padding:6px}.metric>summary{font-size:16px;color:#193429;font-weight:600}.metric details{margin-left:12px}.metric p{margin:5px 0}.metric a{color:#14563f}.trace-lines{padding:0 12px;border-left:2px solid #bbcaba;max-height:24rem;overflow:auto}
-#anomalies{background:#fff1e9;color:#51291f;border:2px solid #a93c19;border-left-width:7px}
-#anomalies h3{margin:0}#anomalies article{border-top:1px solid #dcb4a6;padding:10px 0}
-#anomalies p{margin:5px 0}#anomalies a{color:#783015}#anomalies label{font-weight:500}
-</style><main><small>MKIK · 2025-ös jelentési év</small><h1>Céges ESG-jelentés</h1>
-<p>Töltsd fel egy fiktív versenycég dokumentumait, ellenőrizd az adatokat, majd töltsd le a beadandó JSON-t és a jelentéseket.</p>
-<section><h2>Dokumentumok feltöltése</h2><form id="upload">
+<section id="uploadView" aria-labelledby="uploadTitle">
+<h1 id="uploadTitle">Fenntarthatósági jelentés néhány kattintással</h1>
+<p class="muted">Húzd be a cég 2025-ös számláit és nyilvántartásait, akár az egész mappát egyben. Kiolvassuk az adatokat, kiszámoljuk a VSME alapmodul mutatóit, rákérdezünk arra, ami a dokumentumokból nem derül ki, és elkészítjük a jelentést, a beszállítói kérdőívet és az MKIK-adatfájlt. Minden szám mellett látod, melyik dokumentumból és milyen képlettel jött.</p>
+<form id="upload">
+<label class="drop" id="drop"><span class="icon" aria-hidden="true">📂</span><b>Húzd ide a cég mappáját vagy fájljait</b><small class="muted">Mappa, ZIP, PDF, JPG, PNG, XLSX, NAV Online Számla XML, cégadatok JSON – vegyesen is</small>
+<input name="docs" id="docs" type="file" multiple accept=".pdf,.jpg,.jpeg,.png,.xlsx,.json,.xml,.zip"><span id="chosen" aria-live="polite"></span></label>
+<div class="uploadbar"><label class="folder"><input id="folder" type="file" multiple webkitdirectory><span>📁 Mappa kiválasztása</span></label>
+<button value="upload">Feldolgozás indítása</button></div>
+<progress id="processingProgress" aria-label="Dokumentumok feldolgozása" hidden></progress><p id="status" role="status"></p>
+<details class="settings"><summary>Beállítások és mintacég (nem kötelező)</summary><div class="card">
+<label class="ai"><input name="ai" type="checkbox" {% if not ready %}disabled{% endif %}><span>Szkennelt és ismeretlen formátumú dokumentumok MI-értelmezése <span class="muted small">({{model}}, {{host}})</span></span></label>
+<small class="privacy">{% if not ready %}Nincs beállított MI-modell: a dokumentumokat a gépen futó szabályok olvassák, adat nem hagyja el a gépet. A szkennelt képeket ilyenkor kézzel kell pótolni.{% elif local %}<span class="local">Helyi modell:</span> a dokumentumok tartalma nem hagyja el ezt a gépet vagy hálózatot.{% else %}<span class="remote">Külső szolgáltató:</span> bekapcsolva a szkennelt vagy ismeretlen dokumentumok szövege és képe a(z) {{host}} szolgáltatóhoz kerül. A kiolvasott szövegben alapértelmezés szerint kitakarjuk a felismert azonosítókat. A képeken látható adatok változatlanul kerülnek tovább.{% endif %}</small>
+<div class="sample" style="margin-top:16px"><label>Mintacég <select name="cid">{% for c in companies if not c.rejtett %}<option value="{{c.azonosito}}">{{c.cegnev}}</option>{% endfor %}</select></label><button value="sample" class="sec">Mintacég betöltése</button></div>
+</div></details>
+</form>
+<div class="howto">
+<div class="card"><div class="ic">📄</div><h3>Amit feltöltesz</h3><p class="small muted">Áram-, gáz-, távhő- és vízszámlák, üzemanyagkártya-kivonatok, létszám-, baleset- és hulladéktábla.</p></div>
+<div class="card"><div class="ic">💬</div><h3>Amit megkérdezünk</h3><p class="small muted">Csak azt, ami a papírokból nem derül ki: szabályzatok, árbevétel, korrupciós ügyek.</p></div>
+<div class="card"><div class="ic">📥</div><h3>Amit kapsz</h3><p class="small muted">Fenntarthatósági jelentés és kitöltött beszállítói kérdőív PDF-ben, MKIK-adatfájl és VSME-táblázat.</p></div>
+</div>
+<details class="glossary card"><summary>Mit jelentenek a szakkifejezések?</summary><dl>
+<dt>VSME</dt><dd>Az EU önkéntes fenntarthatósági jelentési standardja kis- és középvállalkozásoknak.</dd>
+<dt>MWh</dt><dd>Megawattóra = 1000 kWh. Az áramot, gázt, távhőt és üzemanyagot ebben adjuk össze.</dd>
+<dt>Scope 1</dt><dd>A cég saját gáz- és üzemanyag-égetéséből származó kibocsátás.</dd>
+<dt>Scope 2</dt><dd>A vásárolt áram és távhő előállításakor keletkező kibocsátás.</dd>
+<dt>tCO2e</dt><dd>Tonna szén-dioxid-egyenérték: az üvegházhatású gázok közös mértékegysége.</dd>
+<dt>Helyesbítő számla</dt><dd>Egy korábbi, hibás számlát javító számla. Csak a javított mennyiséget számoljuk.</dd></dl></details>
+</section>
 
-<label>Dokumentumok vagy egy cég ZIP-csomagja <input name="docs" type="file" multiple accept=".pdf,.jpg,.jpeg,.png,.xlsx,.json,.zip"></label>
-<label>Teljes cégmappa <input id="folder" type="file" multiple webkitdirectory></label>
-<label><input name="ai" type="checkbox" {% if not ready %}disabled{% endif %}> Ismeretlen formátumok MI-értelmezése · {{model}} ({{host}})</label>
-<small>{% if not ready %}A kulcs beállításáig a minták ismert szerkezetét helyi szabályok dolgozzák fel.{% else %}Bekapcsolva az ismeretlen dokumentumok tartalma a megjelölt szolgáltatóhoz kerül.{% endif %}</small><p><small>A mesterséges intelligenciával támogatott eredmény nem szakértői tanácsadás.</small></p><p>
-<button value="upload">Feltöltött fájlok feldolgozása</button></p><details><summary>Beépített mintacég kipróbálása</summary>
-<label>Mintacég <select name="cid">{% for c in companies if not c.rejtett %}<option value="{{c.azonosito}}">{{c.cegnev}}</option>{% endfor %}</select></label><button value="sample">Minta feldolgozása</button></details></form>
-<p id="status" role="status"></p><progress id="processingProgress" aria-label="Dokumentumok feldolgozása" hidden></progress></section>
-<section id="review" hidden aria-labelledby="reviewTitle"><h2 id="reviewTitle" tabindex="-1">Ellenőrzés és hiánypótlás</h2>
-<p id="identity"></p>
+<section id="review" hidden aria-labelledby="reviewTitle">
+<div class="card company"><div class="ic" aria-hidden="true">🏢</div><div><h2 id="reviewTitle" tabindex="-1">Céges adatok ellenőrzése</h2><div class="muted small" id="identity"></div></div><button type="button" class="sec restart" id="restart">Másik cég feltöltése</button></div>
+<div class="tabs" role="tablist" aria-label="Nézetek">
+<button type="button" role="tab" data-tab="tabOverview" aria-selected="true">🏠 Áttekintés</button>
+<button type="button" role="tab" data-tab="tabQuestions" aria-selected="false">💬 Kérdések <span class="b todo" id="qBadge"></span></button>
+<button type="button" role="tab" data-tab="tabData" aria-selected="false">📊 Adatok és források</button>
+<button type="button" role="tab" data-tab="tabIssues" aria-selected="false">⚠️ Eltérések <span class="b warn" id="fBadge"></span></button>
+<button type="button" role="tab" data-tab="tabDownload" aria-selected="false">📥 Letöltés</button>
+</div>
 <form id="final">
-<label class="review-group" for="approveAll"><input id="approveAll" type="checkbox"> <strong>Mindent elfogadok</strong><br>
-<small>Egyszerre jóváhagyom az aktuális értékeket, a hiányzó adatok alapértékeit, a felismert anomáliákat és az éves összesítést.</small></label>
-<div id="anomalies" class="review-group" hidden><h3 id="anomalyTitle"></h3>
-<p>Kódonként ellenőrizd az érintett tételeket. A jóváhagyás az eltérés tudomásulvételét jelenti.</p>
-<div id="anomalyRows"></div><strong id="anomalyCount" role="status"></strong></div>
-<div id="issues" hidden><strong>Feldolgozási észrevételek</strong><ul id="warnings"></ul></div>
-<details id="calculations" class="review-group"><summary>54 eredmény és a számítások levezetése</summary>
-<p>Válassz értéket a számítási lépésekhez és a forrásdokumentumokhoz.</p>
-<p id="previewStatus" role="status"></p><div id="metrics"></div></details>
-<div class="review-group missing" id="missingGroup"><h3 id="missingTitle">Hiánypótlás</h3>
-<p>Ezekhez az adatokhoz nincs igazoló forrás a feldolgozásban. Írd be a tényleges választ, vagy pipával erősítsd meg az alapértéket.</p>
+<div id="tabOverview" role="tabpanel">
+<div class="steps">
+<div class="step done"><strong>Dokumentumok</strong><span id="stepDocs">Feldolgozva.</span></div>
+<div class="step todo" id="stepQ"><strong>Kérdések</strong><span id="stepCount"></span></div>
+<div class="step done"><strong>Számítás</strong>Mind az 54 mutató a módszertan szerint, forrással.</div>
+<div class="step" id="stepDl"><strong>Jelentések</strong><a href="#" data-goto="tabDownload">PDF-jelentés, kérdőív, adatfájl</a></div>
+</div>
+<h2>A legfontosabb számok</h2>
+<div class="kpis" id="kpis"></div>
+<p class="small muted" id="kpiNote"></p>
+<div id="overviewIssues"></div>
+</div>
+<div id="tabQuestions" role="tabpanel" hidden>
+<div class="card missing" id="missingGroup"><h3 id="missingTitle">Kérdések</h3>
+<p class="small muted">A dokumentumokból hiányzó adatokat add meg, vagy erősítsd meg a javasolt alapértéket.</p>
 <div class="row" id="identify" hidden><label for="companyId">Melyik céghez tartoznak a dokumentumok?</label>
 <select id="companyId"><option value="">Válassz céget</option>{% for c in companies %}<option value="{{c.azonosito}}">{{c.cegnev}}</option>{% endfor %}</select></div>
 <div id="missingFields"></div></div>
-<div class="review-group" id="priority" hidden><h3>Külön megerősítendő adatok</h3></div>
-<details id="known" class="review-group"><summary id="knownTitle">Dokumentumból kiolvasott adatok</summary><div id="knownFields"></div></details>
-
+<div class="card missing" id="priority" hidden><h3>Külön megerősítendő adatok</h3></div>
+</div>
+<div id="tabData" role="tabpanel" hidden>
+<details id="known" class="card" open><summary id="knownTitle">Dokumentumokból kiolvasott adatok</summary><p class="small muted">Minden sor alatt megnézheted a forrást. Ha valamit javítasz, a végösszegeket újraszámoljuk.</p><div id="knownFields"></div></details>
+<details id="calculations" class="card"><summary>54 eredmény és a számítások levezetése</summary>
+<p id="previewStatus" role="status"></p><div id="metrics"></div></details>
+</div>
+<div id="tabIssues" role="tabpanel" hidden>
+<div id="anomalies" hidden><h3 id="anomalyTitle"></h3><div id="anomalyRows"></div><p id="anomalyCount" role="status"></p></div>
+<div id="issues" hidden><h3>Feldolgozási üzenetek</h3><ul id="warnings"></ul></div>
+<div class="note ok" id="noIssues" hidden>Nem találtunk eltérést a dokumentumokban.</div>
+</div>
+<div id="tabDownload" role="tabpanel" hidden>
+<div class="card finish">
+<h3>Jelentések letöltése</h3>
+<label><input id="approveAll" type="checkbox"> Mindent elfogadok</label>
 <p id="checkCount" role="status"></p>
-<label><input id="approval" type="checkbox" required> Ellenőriztem az éves adatokat, a forrásokat és a megmaradt alapértékeket.</label>
-<button value="json">Beadandó JSON letöltése</button><button value="zip">Jelentés, kérdőív és JSON (ZIP)</button><p id="exportStatus" role="status"></p></form></section></main>
+<label class="prev">Előző évi MKIK-adatfájl az összehasonlításhoz (nem kötelező) <input id="previous" type="file" accept=".json"></label>
+<label><input id="approval" type="checkbox" required> Átnéztem az adatokat és a forrásokat, a kérdésekre válaszoltam.</label>
+<div class="actions"><button value="zip">📥 Jelentés, kérdőív és adatfájl (ZIP)</button><button value="preview" formnovalidate class="sec">Számított mutatók megnézése</button><button value="json" class="sec">Csak az MKIK-adatfájl (JSON)</button></div>
+<p id="exportStatus" role="status"></p></div>
+</div>
+</form></section>
+</main>
 <script>
 const el=id=>document.getElementById(id);
 let draft;
@@ -69,16 +210,23 @@ const sameValue = (input, initial) => input.type === 'number'
  ? input.value !== '' && Number(input.value) === Number(initial) : input.value === String(initial);
 const flagLabels = {{ flag_labels | default({}) | tojson }};
 
-function addField({id, title, type, value, missing, source, hint, min}) {
+function addField({id, title, type, value, missing, source, hint, min, code, zero}) {
  const row = document.createElement('div');
  row.className = 'row';
  const label = document.createElement('label');
  label.htmlFor = id;
  label.textContent = title;
+ if (code) {
+  const c = document.createElement('span');
+  c.className = 'code';
+  c.textContent = ' · ' + code;
+  label.append(c);
+ }
  const input = document.createElement(type === 'logikai' ? 'select' : 'input');
  input.id = input.name = id;
  input.required = true;
  if (type === 'logikai') {
+  if (missing) input.add(new Option('Válassz…', ''));
   input.add(new Option('Igen', 'true'));
   input.add(new Option('Nem', 'false'));
  } else if (type === 'text') {
@@ -96,23 +244,26 @@ function addField({id, title, type, value, missing, source, hint, min}) {
   const note = document.createElement('small');
   note.id = id + '-note';
   input.setAttribute('aria-describedby', note.id);
-  const initial = type === 'logikai' ? (value ? 'Igen' : 'Nem') : value;
   const update = () => {
    note.textContent = sameValue(input,value)
-    ? (hint || 'Alapérték: ' + initial + '.')
+    ? (hint || 'Alapérték: ' + value + '.')
     : 'Kézzel módosított érték.';
   };
   update();
   input.addEventListener('input', update);
   row.append(note);
+  if (zero) {
+   const b = document.createElement('button');
+   b.type = 'button'; b.className = 'zero'; b.textContent = 'Nincs ilyen (0)';
+   b.onclick = () => { input.value = '0'; input.dispatchEvent(new Event('input', {bubbles:true})); };
+   row.append(b);
+  }
  }
  if (source) {
   const details = document.createElement('details');
   const summary = document.createElement('summary');
-  const pre = document.createElement('pre');
   summary.textContent = 'Forrás megtekintése';
-  pre.textContent = source;
-  details.append(summary, pre);
+  details.append(summary, ...source.split('\n').map(sourceLine));
   row.append(details);
  }
  const critical = id === 'revenue' || id === 'C02';
@@ -142,7 +293,7 @@ function showReview(next) {
  el('exportStatus').textContent = '';
  el('missingFields').replaceChildren();
  el('knownFields').replaceChildren();
- el('known').open = false;
+ el('known').open = true;
  el('priority').querySelectorAll('.row').forEach(row=>row.remove());
  el('calculations').open = false;
  clearPreview();
@@ -152,19 +303,21 @@ function showReview(next) {
  for (const f of next.fields) {
   const missing = !(f.id in next.values);
   const unit = f.mertekegyseg === '–' ? '' : ' (' + f.mertekegyseg + ')';
-  addField({id:f.id, title:((missing && ownerQuestions[f.id]) || f.megnevezes) + unit + ' · ' + f.id, type:f.tipus, missing,
-   value:missing ? next.defaults.fields[f.id] : next.values[f.id], source:next.sources[f.id]});
+  addField({id:f.id, title:((missing && ownerQuestions[f.id]) || f.megnevezes) + unit, code:f.id, type:f.tipus, missing,
+   value:missing ? next.defaults.fields[f.id] : next.values[f.id], source:next.sources[f.id], zero:missing && f.tipus !== 'logikai',
+   hint:missing && /^E0/.test(f.id) ? 'Nem találtunk erre számlát. Töltsd fel, vagy add meg az éves mennyiséget MWh-ban; ha nincs ilyen, írj 0-t.' : undefined});
  }
- addField({id:'revenue', title:'Éves nettó árbevétel (millió Ft)', value:next.defaults.revenue,
+ addField({id:'revenue', title:'Éves nettó árbevétel (millió Ft)', value:next.defaults.revenue, source:next.revenue_source,
   missing:next.revenue == null, min:0.000001,
-  hint:'Példaérték: 1 millió Ft. Az éves árbevétel határozza meg a kibocsátási intenzitást.'});
+  hint:'A 2025-ös nettó árbevétel millió forintban. Ebből számoljuk a kibocsátási intenzitást.'});
  addField({id:'green', title:'Igazoltan megújuló vásárolt áram (MWh)', value:next.defaults.green,
-  missing:true, min:0, hint:'Alapérték: 0 MWh. Ha van igazolásod, add meg az azon szereplő mennyiséget.'});
+  missing:true, min:0, hint:'Csak származási garanciával igazolt zöldáram számít. Ha nincs ilyen igazolás, maradjon 0.'});
  el('companyId').value = next.company_id || '';
  el('identify').hidden = Boolean(next.company_id);
  el('companyId').required = !next.company_id;
+ el('reviewTitle').textContent = next.company_id ? el('companyId').selectedOptions[0].textContent : 'Ismeretlen cég';
  el('identity').textContent = next.company_id
-  ? el('companyId').selectedOptions[0].textContent + (next.company_source ? ' · ' + next.company_source : '')
+  ? 'Tárgyév: 2025 · azonosító: ' + next.company_id + (next.company_source ? ' · felismerve: ' + next.company_source.split(' · ')[0] : '') + ' · módszertan: MKIK verseny-konvenció'
   : 'A feltöltött fájlok alapján a cég azonosítása is hiányzik.';
  const missing = el('missingFields').childElementCount + Number(!next.company_id);
  el('missingTitle').textContent = missing + ' adat vár ellenőrzésre vagy pótlásra';
@@ -174,8 +327,8 @@ function showReview(next) {
  el('anomalies').hidden = !next.flags.length;
  el('anomalyTitle').textContent = 'Felismert anomáliák ('+next.flags.length+')';
  const guide = {
-  HIANYZO_SZAMLA:[1,'Két mérőállás között hiányzik egy számlázási időszak. A különbséget hozzáadtuk a fogyasztáshoz.','Vesd össze a két mérőállást, és ellenőrizd a köztes számlát.'],
-  HELYESBITO_SZAMLA:[1,'A helyesbítő számla mennyiségét vettük figyelembe. A hivatkozott eredeti számlát kihagytuk az összegből.','Hasonlítsd össze a bizonylatszámokat és a helyesbített teljes mennyiséget.'],
+  HIANYZO_SZAMLA:[1,'A feltöltött számlák az időszak egy részét nem fedik le. A forrás jelzi, ha a fogyasztást mérőállásból pótoltuk.','Vesd össze a két mérőállást, és ellenőrizd a köztes számlát.'],
+  HELYESBITO_SZAMLA:[1,'A helyesbítés típusától függően a javított teljes mennyiséggel vagy a különbözettel számoltunk.','Hasonlítsd össze a bizonylatszámokat és a helyesbített teljes mennyiséget.'],
   IDOSZAK_ATNYULIK:[1,'Az elszámolási időszak átlépi az évhatárt. Az ismert számlatípusoknál a mennyiséget a 2025-re eső naptári napok arányában számoljuk el.','Ellenőrizd a kezdő- és zárónapot, valamint a számítás levezetésében a tárgyévre jutó hányadot.'],
   KIUGRO_ERTEK:[1,'A havi fogyasztás vagy a helyben felhasznált napenergia aránya eltér a többi hónap jellemző értékétől. A forrás szerinti értékkel számoltunk.','Nézd meg a megjelölt hónapot a bizonylaton, és ellenőrizd, hogy a kiugrás valós-e.'],
   SZKENNELT_DOKUMENTUM:[1,'A forrás képként olvasható. Az összesítésbe csak a feldolgozás során felismert és összegezhető tételek kerülnek.','Vesd össze a sorokat a képpel. A kimaradt vagy téves mennyiséget javítsd a megfelelő eredménymezőnél.'],
@@ -184,12 +337,13 @@ function showReview(next) {
   MERTEKEGYSEG_MJ:[2,'A számlán megadott megajoule-t MWh-ra váltottuk, 3600-zal osztva.','Ellenőrizd az eredeti mennyiséget és a számlán feltüntetett egységet.'],
   MERTEKEGYSEG_GJ:[2,'A gigajoule-ban megadott energiát a verseny 0,27778 MWh/GJ tényezőjével váltottuk át.','Ellenőrizd a GJ-ban megadott mennyiséget.'],
   MERTEKEGYSEG_TONNA:[2,'A tonnában rögzített hulladékot közvetlenül hozzáadtuk a tonnában vezetett összesítéshez.','Ellenőrizd az átadási sor mértékegységét és mennyiségét.'],
-  MERTEKEGYSEG_DARAB_KG:[2,'A palackszámot 11,5 kg/palack értékkel tömegre, majd a kiadott energiatényezővel MWh-ra váltottuk.','Egyeztesd a palackok számát és töltőtömegét a számlával.'],
+  MERTEKEGYSEG_DARAB_KG:[2,'A palackszámot a megadott töltőtömeggel, ennek hiányában 11,5 kg/palack értékkel tömegre, majd a kiadott energiatényezővel MWh-ra váltottuk.','Egyeztesd a palackok számát és töltőtömegét a számlával.'],
   MINIMALBER_ALATT:[1,'Legalább egy év végén aktív dolgozó alapbére alacsonyabb a heti órákra arányosított küszöbnél. A J01 válasza ezért nem.','Ellenőrizd a havi bruttó alapbért és a szerződéses heti óraszámot.']
  };
  const sortedFlags = [...next.flags].sort((a,b)=>(guide[a]?.[0] ?? 2)-(guide[b]?.[0] ?? 2));
  for (const code of sortedFlags) {
   const box=element('article','');
+  box.className = 'card';
   box.append(element('strong',flagLabels[code] || code),element('small',' · '+code));
   if (guide[code]) {
    const [priority, impact, action] = guide[code];
@@ -215,17 +369,17 @@ function showReview(next) {
  }
  const issues = next.warnings;
  el('issues').hidden = !issues.length;
- el('warnings').replaceChildren(...issues.map(text => {
-  const item = document.createElement('li');
-  item.textContent = text;
-  return item;
- }));
+ el('warnings').replaceChildren(...issues.map(text => element('li', text)));
  el('priority').hidden = !el('priority').querySelector('.row');
  updateCount();
  el('review').hidden = false;
  el('review').inert = false;
+ el('uploadView').hidden = true;
+ showTab('tabOverview');
  el('reviewTitle').focus();
- el('review').scrollIntoView({block:'start'});
+ updateSteps();
+ fillOverview(next);
+ preview();
 }
 function payload() {
  const answers = {};
@@ -333,16 +487,19 @@ function metric(key,data) {
 async function preview() {
  clearPreview();
  const current = revision;
- if (!draft || !el('calculations').open) return;
- el('previewStatus').textContent = 'Újraszámítás…';
+ if (!draft) return;
+ if (el('calculations').open) el('previewStatus').textContent = 'Újraszámítás…';
  try {
   const r = await fetch('/company/preview',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload())});
   const data = await r.json();
   if (current!==revision) return;
   if (!r.ok) throw Error(data.error);
-  el('metrics').replaceChildren(...Object.keys(data.values).sort().map(k=>metric(k,data)));
-  el('previewStatus').textContent = 'Előnézet a jelenlegi válaszokkal.';
- } catch (e) { if (current===revision) el('previewStatus').textContent=e.message; }
+  showKpis(data.values);
+  if (el('calculations').open) {
+   el('metrics').replaceChildren(...Object.keys(data.values).sort().map(k=>metric(k,data)));
+   el('previewStatus').textContent = 'Előnézet a jelenlegi válaszokkal.';
+  }
+ } catch (e) { if (current===revision) { showKpis({}); el('kpiNote').textContent=e.message; el('previewStatus').textContent=e.message; } }
 }
 el('calculations').addEventListener('toggle',preview);
 el('final').addEventListener('input',event=>{
@@ -352,7 +509,7 @@ el('final').addEventListener('input',event=>{
   el('approval').checked = false;
  }
  updateCount();
- if (el('calculations').open) {
+ if (event.target.matches('input:not([type=checkbox]):not([type=file]), select')) {
   clearPreview();
   timer=setTimeout(preview,180);
  }
@@ -394,7 +551,7 @@ async function importDocuments(data, progress) {
 
 el('upload').onsubmit=async e=>{
  e.preventDefault();const mode=e.submitter.value;const data=new FormData(e.target);
- if(mode==='sample'){data.delete('docs');data.set('sample','yes')}else{data.delete('cid');for(const f of el('folder').files)data.append('docs',f,f.webkitRelativePath)}
+ if(mode==='sample'){data.delete('docs');data.set('sample','yes')}else{data.delete('cid');for(const f of el('folder').files)data.append('docs',f,f.webkitRelativePath);for(const [p,f] of dropped)data.append('docs',f,p)}
  el('status').textContent='Fájlok előkészítése…';
  const progress=el('processingProgress');
  progress.removeAttribute('value');
@@ -419,9 +576,141 @@ el('upload').onsubmit=async e=>{
 el('final').onsubmit=async e=>{
  e.preventDefault();
  const format=e.submitter.value;
+ if (format==='preview') {
+  showTab('tabData');
+  el('calculations').open = true;
+  el('calculations').scrollIntoView({block:'start'});
+  return;
+ }
  try {
- const r=await fetch('/company/export',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...payload(),format})});
- if(!r.ok)throw Error((await r.json()).error);const url=URL.createObjectURL(await r.blob()),a=document.createElement('a');a.href=url;a.download='MKIK-'+el('companyId').value+'-2025.'+format;a.click();setTimeout(()=>URL.revokeObjectURL(url),2000);el('exportStatus').textContent='Az export elkészült.';
- }catch(err){el('exportStatus').textContent=err.message}
+  let previous=null;
+  const file=el('previous').files[0];
+  if (file && format==='zip') {
+   try {
+    previous=JSON.parse(await file.text()).ertekek;
+    if (!previous || typeof previous !== 'object' || Array.isArray(previous)) throw Error();
+   } catch { throw Error('Az előző évi fájlban nem találhatók MKIK-értékek.'); }
+  }
+  const r=await fetch('/company/export',{method:'POST',headers:{'Content-Type':'application/json'},
+   body:JSON.stringify({...payload(),format,previous})});
+  if (!r.ok) throw Error((await r.json()).error);
+  const name=(r.headers.get('Content-Disposition')||'').match(/filename="?([^";]+)/);
+  const url=URL.createObjectURL(await r.blob()), a=document.createElement('a');
+  a.href=url;
+  a.download=name?name[1]:'MKIK-ESG-2025.'+format;
+  a.click();
+  setTimeout(()=>URL.revokeObjectURL(url),2000);
+  el('exportStatus').textContent='A letöltés elkészült.';
+  el('stepDl').className='step done';
+ } catch (e) { el('exportStatus').textContent=e.message; }
 };
+
+// Fogd és vidd: fájlok és teljes mappák (a mappaszerkezet megmarad)
+const docsInput = el('docs');
+let dropped = [];
+function showChosen() {
+ const n = docsInput.files.length + el('folder').files.length + dropped.length;
+ el('chosen').textContent = n ? n + ' fájl kiválasztva – indítsd el a feldolgozást.' : '';
+}
+docsInput.addEventListener('change', () => { dropped = []; showChosen(); });
+el('folder').addEventListener('change', () => { dropped = []; showChosen(); });
+function readEntry(entry, path) {
+ return new Promise(resolve => {
+  if (entry.isFile) return entry.file(f => resolve([[path + f.name, f]]), () => resolve([]));
+  if (!entry.isDirectory) return resolve([]);
+  const reader = entry.createReader(); let all = [];
+  const next = () => reader.readEntries(async batch => {
+   if (batch.length) { all = all.concat(batch); return next(); }
+   resolve((await Promise.all(all.map(e => readEntry(e, path + entry.name + '/')))).flat());
+  }, () => resolve([]));
+  next();
+ });
+}
+['dragenter','dragover'].forEach(t => el('drop').addEventListener(t, e => { e.preventDefault(); el('drop').classList.add('over'); }));
+['dragleave','drop'].forEach(t => el('drop').addEventListener(t, () => el('drop').classList.remove('over')));
+el('drop').addEventListener('drop', async e => {
+ e.preventDefault();
+ const entries = [...e.dataTransfer.items].map(i => i.webkitGetAsEntry && i.webkitGetAsEntry()).filter(Boolean);
+ dropped = entries.length ? (await Promise.all(entries.map(x => readEntry(x, '')))).flat()
+                          : [...e.dataTransfer.files].map(f => [f.name, f]);
+ docsInput.value = '';
+ showChosen();
+ if (dropped.length) el('upload').requestSubmit(el('upload').querySelector('button[value=upload]'));
+});
+el('restart').addEventListener('click', () => location.reload());
+
+// Fülek
+function showTab(id) {
+ document.querySelectorAll('.tabs [role=tab]').forEach(b => b.setAttribute('aria-selected', String(b.dataset.tab === id)));
+ document.querySelectorAll('#final > [role=tabpanel]').forEach(p => p.hidden = p.id !== id);
+}
+document.querySelectorAll('.tabs [role=tab]').forEach(b => b.addEventListener('click', () => showTab(b.dataset.tab)));
+document.addEventListener('click', e => { const g = e.target.closest('[data-goto]'); if (g) { e.preventDefault(); showTab(g.dataset.goto); } });
+
+// Letöltés előtt: a hiányzó választ a saját fülén mutatjuk meg
+document.querySelectorAll('#final button[value=zip], #final button[value=json]').forEach(b => b.addEventListener('click', e => {
+ const bad = [...el('final').elements].find(i => i.willValidate && !i.checkValidity());
+ if (!bad) return;
+ e.preventDefault();
+ const panel = bad.closest('[role=tabpanel]');
+ if (panel) showTab(panel.id);
+ bad.reportValidity();
+}));
+
+// Áttekintés: lépések, jelvények, legfontosabb számok
+function openQuestions() {
+ return [...el('tabQuestions').querySelectorAll('[required]')].filter(i => !i.validity.valid).length;
+}
+function updateSteps() {
+ if (el('review').hidden || !draft) return;
+ const open = openQuestions();
+ el('kpiNote').textContent = open ? 'Az előnézet a még nyitott kérdéseknél a javasolt alapértékekkel számol.' : '';
+ el('qBadge').textContent = open || '';
+ el('qBadge').hidden = !open;
+ el('stepQ').className = 'step ' + (open ? 'todo' : 'done');
+ el('stepCount').replaceChildren();
+ el('stepCount').append(open ? open + ' kérdés vár válaszra. ' : 'Minden kérdésre válaszoltál.');
+ if (open) { const a = document.createElement('a'); a.href = '#'; a.dataset.goto = 'tabQuestions'; a.textContent = 'Megválaszolom'; el('stepCount').append(a); }
+ el('missingTitle').textContent = open ? open + ' kérdés vár válaszra' : 'Minden kérdésre válaszoltál';
+}
+el('final').addEventListener('input', updateSteps);
+el('final').addEventListener('change', updateSteps);
+
+const KPI = [['E08','Teljes energiafelhasználás','⚡'],['G03','Scope 1 + 2 kibocsátás','🌍'],['E11','Megújuló energia aránya','☀️'],
+             ['V01','Vízkivétel','💧'],['H01','Keletkezett hulladék','♻️'],['M01','Létszám az év végén','👥']];
+const UNITS = {E08:'MWh',G03:'tCO2e',E11:'%',V01:'m³',H01:'t',M01:'fő'};
+const hu = v => typeof v === 'number' ? v.toLocaleString('hu-HU', {maximumFractionDigits: 3}) : v;
+function fillOverview(next) {
+ el('stepDocs').textContent = next.count + ' fájl feldolgozva.';
+ const flags = next.flags.length + next.warnings.length;
+ el('fBadge').textContent = flags || ''; el('fBadge').hidden = !flags;
+ el('noIssues').hidden = !!flags;
+ el('overviewIssues').replaceChildren();
+ if (flags) {
+  const h = document.createElement('h2'); h.textContent = 'Amire figyelni kell'; el('overviewIssues').append(h);
+  for (const code of next.flags.slice(0, 4)) {
+   const n = document.createElement('div'); n.className = 'note warn';
+   const b = document.createElement('b'); b.textContent = flagLabels[code] || code; n.append(b);
+   const w = (next.evidence[code] || [])[0];
+   if (w) { const s = document.createElement('small'); s.className = 'muted'; s.style.display = 'block'; s.textContent = w; n.append(s); }
+   el('overviewIssues').append(n);
+  }
+  const a = document.createElement('a'); a.href = '#'; a.dataset.goto = 'tabIssues'; a.textContent = 'Mind a ' + flags + ' észrevétel magyarázattal';
+  el('overviewIssues').append(a);
+ }
+}
+
+function showKpis(values) {
+ el('kpis').replaceChildren(...KPI.map(([id, label, icon]) => {
+  const v = values[id];
+  const card = document.createElement('div'); card.className = 'card kpi';
+  const ic = document.createElement('div'); ic.className = 'ic'; ic.textContent = icon;
+  const val = document.createElement('div'); val.className = 'v';
+  val.textContent = v === undefined ? 'kérdés vár' : hu(v);
+  const u = document.createElement('span'); u.textContent = v === undefined ? '' : UNITS[id]; val.append(u);
+  const l = document.createElement('div'); l.className = 'l'; l.textContent = label;
+  card.append(ic, val, l); return card;
+ }));
+ el('kpiNote').textContent = openQuestions() ? 'Az előnézet a még nyitott kérdéseknél a javasolt alapértékekkel számol.' : '';
+}
 </script></html>

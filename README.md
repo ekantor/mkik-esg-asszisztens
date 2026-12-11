@@ -1,8 +1,8 @@
 # MKIK ESG vállalati feldolgozás
 
-A főoldalon tölts fel egy teljes cégmappát, több dokumentumot vagy egyetlen cég ZIP-jét. A céget a cégadatok, a bizonylat vevője vagy az Excel-tábla címe alapján azonosítja a rendszer. Ha hiányzik a név, az ellenőrzéskor adható meg a versenycég. A három beépített minta külön is kipróbálható. A tulajdonosi válaszlapot az alkalmazás kihagyja. A felület megmutatja a forrást, az értelmezési hibákat és a hiányzó mezőket. A jóváhagyott adatokból elkészül az 54 mezős verseny-JSON, a mutatószámokat tartalmazó magyar PDF és a 22 kérdéses beszállítói kérdőív PDF-ben. A ZIP mindhármat tartalmazza.
+A főoldalon tölts fel egy teljes cégmappát, több dokumentumot vagy egyetlen cég ZIP-jét. A céget a cégadatok, a bizonylat vevője vagy az Excel-tábla címe alapján azonosítja a rendszer. Ha hiányzik a név, az ellenőrzéskor adható meg a versenycég. A három beépített minta külön is kipróbálható. A tulajdonosi válaszlapot az alkalmazás kihagyja. A felület megmutatja a forrást, az értelmezési hibákat és a hiányzó mezőket. A dokumentumokból nem kiderülő adatokat (például szabályzatok, árbevétel) magyar kérdésként mutatja meg. Export előtt válaszolj a kérdésekre vagy erősítsd meg a javasolt alapértékeket. A jóváhagyott adatokból elkészül az 54 mezős verseny-JSON, a magyar fenntarthatósági jelentés PDF-ben (összefoglaló, VSME-fejezetek táblázatban, rendellenességek a kiváltó dokumentummal, fejlesztési javaslatok, fogalomtár, emissziós tényezők, forrásmelléklet, opcionális előző évi összevetés) a 22 kérdéses beszállítói kérdőív PDF-ben, valamint a VSME alapmodul B1–B11 közzétételei Excelben (`vsme_alapmodul.xlsx`). A ZIP mindegyiket tartalmazza. A számlák PDF, kép és NAV Online Számla XML (3.0, akár a lekérdezés base64-es `invoiceData` mezőjével) formában is feltölthetők.
 
-Az ismert mintaszerkezeteket helyi szabályok és az Excel olvasó dolgozzák fel. Az opcionális MI-értelmezés a beállított szolgáltatóhoz küldi az ismeretlen szerkezetű dokumentumokat. A modellből érkező vagy részlegesen beolvasott adatok forrását és a jelzett hiányokat export előtt ellenőrizni kell. Az összegekben csak a feldolgozható tételek szerepelnek. A PDF a szervezői B1–B11 versenysablont követi, a szöveges kiegészítéseket a cégvezető adhatja meg. A számítási előnézetben mind az 54 mező megnyitható. A részértékekből elérhetők a felhasznált fájlok és a versenytényezők. Az eredeti dokumentumok a helyi alkalmazás ideiglenes munkamappájában élnek. Az alapértéken hagyott hiányok, az árbevétel és a korrupciós bírság külön megerősítést igényelnek. Az anomáliák kiemelt blokkban, kódonként jelennek meg az érintett bizonylatokkal. A „Mindent elfogadok” jelölőnégyzettel az összes szükséges megerősítés és a végső jóváhagyás egy lépésben megadható. A felület minden anomáliánál elmagyarázza a számításra gyakorolt hatást és az ellenőrzendő adatot. A szkennelt tankolásoknál összeveti a liter és a bruttó egységár szorzatát a kiolvasott bruttó sorösszeggel. A kerekítési határt meghaladó és a hiányos sorok külön megnyithatók. Az egyedi dokumentumnézet a /dokumentum címen maradt elérhető.
+Az ismert számlákat és táblázatokat helyi szabályok dolgozzák fel. Az opcionális MI-értelmezés a beállított szolgáltatóhoz küldi az ismeretlen szerkezetű dokumentumokból kiolvasott szöveget és a beolvasott képeket. Az azonosítók alapértelmezés szerint a kiolvasott szövegben vannak kitakarva. Az „Adatok és források” fülön mind az 54 mutató levezetése megnyitható, és az eredeti fájlok is elérhetők. Az alapértékek, a kritikus mezők, az anomáliák és a végső jóváhagyás a „Mindent elfogadok” jelölőnégyzettel egyszerre megerősíthetők. A szkennelt tankolásoknál a rendszer a kiolvasott liter és bruttó egységár szorzatát összeveti a bruttó sorösszeggel, és a hiányos vagy eltérő sorokhoz megnyitható a forráskép. Az egyedi dokumentumnézet a /dokumentum címen érhető el.
 
 A saját alkalmazáskód MIT licencű. A szerzői jog jogosultja a Magyar Kereskedelmi és Iparkamara. A szervezői adatcsomagra annak saját felhasználási feltételei vonatkoznak. [Licenc](LICENSE) · [Versenyszabályok és letöltés](https://hackx.hu/resztvevok.php)
 
@@ -18,13 +18,22 @@ Az első build internetkapcsolattal a szervezőtől letölti és SHA-256 lenyoma
 
 A felület címe [localhost:8501](http://localhost:8501). Az OpenAI-feldolgozáshoz a helyi, Gitből kizárt `.env.local` fájlban kell lennie az `OPENAI_API_KEY` változónak.
 
-Docker nélkül a Python-függőségek a `requirements.txt` fájlban vannak. Az OpenAI-kulcs beállításához futtasd a projekt gyökeréből a `./openai-kulcs.command` parancsot. A beillesztés rejtett. A közvetlenül futó POC az oldal frissítésekor olvassa be a mentett kulcsot. Docker esetén mentés után futtasd a `docker compose up -d` parancsot az új környezettel.
+Docker nélkül Python 3.11 vagy újabb kell, a függőségek a `requirements.txt` fájlban vannak, rendszercsomag nem szükséges. Csak az első lépés (a versenycsomag letöltése) igényel internetet; MI nélkül az alkalmazás teljesen a gépen fut. Az OpenAI-kulcs beállításához futtasd a projekt gyökeréből a `./openai-kulcs.command` parancsot. A beillesztés rejtett. A közvetlenül futó POC az oldal frissítésekor olvassa be a mentett kulcsot. Docker esetén mentés után futtasd a `docker compose up -d` parancsot az új környezettel.
 
 ```sh
 python3 scripts/versenycsomag.py
 python3 -m venv .venv
 .venv/bin/python -m pip install -r requirements.txt
 .venv/bin/flask --app poc.app run --port 8501
+```
+
+Windows PowerShellben:
+
+```powershell
+py scripts\versenycsomag.py
+py -m venv .venv
+.venv\Scripts\python -m pip install -r requirements.txt
+.venv\Scripts\flask --app poc.app run --port 8501
 ```
 
 ## Modellcsere
@@ -40,11 +49,30 @@ Alapértelmezésben a POC a képet és a sémás választ támogató `gpt-6-luna
 | `MODEL_REASONING_EFFORT` | GPT-6 modelleknél alapból `low`. Az üres érték elhagyja a paramétert. |
 | `MODEL_TOKEN_PARAMETER` | OpenAI esetén `max_completion_tokens`, más végpontnál alapból `max_tokens`. |
 
+### Helyi, nyílt modell (adat nem hagyja el a gépet)
+
+Bármely OpenAI-kompatibilis helyi szerver használható, például Ollama, vLLM vagy LM Studio. A szkennelt képekhez képet értő modell kell (például `qwen2.5vl`, `llama3.2-vision`). A felület a helyi címet felismeri, és kiírja, hogy az adat a gépen marad. Példa `.env.local` Ollamához, ha az alkalmazás Dockerben, az Ollama a gazdagépen fut:
+
+```sh
+MODEL_BASE_URL=http://host.docker.internal:11434/v1
+MODEL_ID=qwen2.5vl:7b
+MODEL_OUTPUT=json_object
+MODEL_REASONING_EFFORT=
+```
+
+Docker nélkül a cím `http://localhost:11434/v1`. LM Studio alapcíme `http://localhost:1234/v1`, a vLLM-é `http://localhost:8000/v1`. EU-s adatkezeléshez az `https://eu.api.openai.com/v1` végpont vagy egy EU-ban üzemeltetett szolgáltató (például Mistral: `https://api.mistral.ai/v1`, `MODEL_API_KEY` kulccsal) állítható be.
+
+Az ismert szerkezetű számlák és táblázatok MI nélkül, helyi szabályokkal készülnek; modellhez csak a szkennelt vagy ismeretlen dokumentum kerül, és csak akkor, ha a felhasználó bekapcsolja. A következő kéréskor törlődnek a két óránál régebbi feldolgozott vázlatok és eredeti forrásfájljaik.
+
+### Kérdőívsablon
+
+A beszállítói kérdőív kérdései és a mezőkhöz rendelésük a `poc/kerdoiv_megfeleltetes.json` fájlban vannak. Másik kérdőívhez másold le, írd át, és a `KERDOIV_SABLON` környezeti változóban add meg az útvonalát.
+
 A másik szolgáltatónak a Chat Completions kéréseket, a képfeldolgozáshoz pedig a beágyazott képüzeneteket is támogatnia kell. Natív, eltérő API esetén a `poc/model.py` adapterét kell kiegészíteni.
 
 ## Ellenőrzés
 
-A hiányzó és igazolt adatok, valamint a ZIP-export regressziós próbája a Python-függőségek és a versenycsomag telepítése után futtatható.
+A tesztek a Python-függőségek és a versenycsomag telepítése után futnak, külön tesztkeretrendszer nem kell. A `tests/test_parsing.py` szintetikus számlákkal ellenőrzi a MJ-, GJ- és m³-alapú elszámolást, a távhő és a földgáz megkülönböztetését, a helyesbítést, az időarányosítást, az üzemanyagneveket, a PB-palackot és a hiányzó számla pótlását. A `tests/test_company_review.py` a feltöltést és a ZIP-exportot próbálja ki. A GitHub Actions minden pushnál lefuttatja őket.
 
 ```sh
 .venv/bin/python -m unittest discover -s tests -v
