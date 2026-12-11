@@ -6,7 +6,7 @@ from uuid import uuid4
 from zipfile import ZipFile, is_zipfile
 from xml.sax.saxutils import escape
 
-from flask import Blueprint, Response, jsonify, render_template, request, send_file, stream_with_context
+from flask import Blueprint, Response, jsonify, render_template, request, send_file
 from reportlab.lib.styles import getSampleStyleSheet
 from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfbase.ttfonts import TTFont
@@ -40,9 +40,10 @@ def files():
     total=0
     for f in uploads:
         if f.filename.lower().endswith('.zip'):
-            if not is_zipfile(f.stream):
+            archive = BytesIO(f.read())
+            if not is_zipfile(archive):
                 raise ValueError('A ZIP-fájl sérült.')
-            with ZipFile(f.stream) as z:
+            with ZipFile(archive) as z:
                 if len(z.infolist())>1000:
                     raise ValueError('Túl sok fájl a ZIP-ben.')
                 for i in z.infolist():
@@ -76,10 +77,15 @@ def process():
     if (request.form.get('sample') == 'yes' and cid not in COMPANIES) or request.headers.get('X-MKIK')!='1':
         return jsonify(error='Hibás cég vagy kérés.'),400
     use_ai = request.form.get('ai') == 'on'
-    events = import_events(cid, use_ai)
+    # Multipart streams are closed at request teardown, before the response is iterated.
+    try:
+        documents = [(name, data) for name, data in files() if 'referencia' not in name.lower()]
+    except Exception as e:
+        return jsonify(error=str(e)[:250]), 400
+    events = import_events(cid, use_ai, documents)
     if request.accept_mimetypes.best_match(['application/json', 'application/x-ndjson']) == 'application/x-ndjson':
         response = Response(
-            stream_with_context(json.dumps(event, ensure_ascii=False) + '\n' for event in events),
+            (json.dumps(event, ensure_ascii=False) + '\n' for event in events),
             mimetype='application/x-ndjson',
         )
         response.headers.update({'Cache-Control': 'no-store', 'X-Accel-Buffering': 'no'})
@@ -91,11 +97,10 @@ def process():
             return jsonify(event['draft'])
 
 
-def import_events(cid, use_ai):
+def import_events(cid, use_ai, documents):
     c = Company(cid)
     try:
         model = ChatModel() if use_ai else None
-        documents = [(name, data) for name, data in files() if 'referencia' not in name.lower()]
         count = len(documents)
         if count == 0:
             raise ValueError('Üres csomag vagy nem támogatott fájlformátum.')

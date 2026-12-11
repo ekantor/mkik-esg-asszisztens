@@ -6,6 +6,24 @@ from zipfile import ZipFile
 from poc.app import app
 
 
+class StreamingUploadTest(unittest.TestCase):
+    def test_multipart_documents_are_available_during_progress_stream(self):
+        meta = json.dumps({"cegnev": "Precízfém Kft."}).encode()
+        zipped = BytesIO()
+        with ZipFile(zipped, "w") as archive:
+            archive.writestr("ceg/adatok.json", meta)
+        for filename, data in [("ceg/adatok.json", meta), ("ceg.zip", zipped.getvalue())]:
+            with self.subTest(filename=filename):
+                response = app.test_client().post("/company/import", data={
+                    "docs": (BytesIO(data), filename)
+                }, headers={"X-MKIK": "1", "Accept": "application/x-ndjson"})
+                events = [json.loads(line) for line in response.data.splitlines()]
+                self.assertEqual([e["type"] for e in events], ["progress", "finalizing", "result"])
+                self.assertEqual(events[0]["filename"], "adatok.json")
+                self.assertEqual(events[-1]["draft"]["company_id"], "02")
+                self.assertEqual(events[-1]["draft"]["warnings"], [])
+
+
 class CompanyReviewTest(unittest.TestCase):
     def setUp(self):
         self.client = app.test_client()
