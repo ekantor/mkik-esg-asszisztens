@@ -13,7 +13,7 @@ from PIL import Image
 
 MAX_FILE = 8 * 1024 * 1024
 MAX_PDF_PAGES = 6
-MAX_CELLS = 1800
+MAX_CELLS = 40000
 PDF_LOCK = Lock()
 
 
@@ -72,8 +72,8 @@ def read_excel(data):
     try:
         for sheet in workbook:
             for index, row in enumerate(sheet.iter_rows(), 1):
-                if index > 120 or len(row) > 40:
-                    raise ValueError("A POC munkalaponként legfeljebb 120 sort és 40 oszlopot kezel.")
+                if index > 2000 or len(row) > 60:
+                    raise ValueError("A POC munkalaponként legfeljebb 2000 sort és 60 oszlopot kezel.")
                 for cell in row:
                     if cell.value is not None:
                         if len(sources) >= MAX_CELLS:
