@@ -1,0 +1,9 @@
+**
+!requirements.txt
+!scripts/
+!scripts/versenycsomag.py
+!poc/
+!poc/**
+**/__pycache__/
+**/*.pyc
+**/.DS_Store

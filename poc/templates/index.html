@@ -1,0 +1,162 @@
+<!doctype html>
+<html lang="hu">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MKIK · ESG dokumentumértelmezés</title>
+<style>
+  :root { color-scheme: light; color:#15271f; background:#eef1e9; font:16px/1.5 system-ui,sans-serif; }
+  * { box-sizing:border-box; }
+  body { margin:0; }
+  main { width:min(940px,calc(100% - 32px)); margin:clamp(28px,6vw,80px) auto; }
+  header { padding-bottom:22px; border-bottom:1px solid #c8d1c5; }
+  h1 { margin:0; font-size:clamp(30px,5vw,54px); line-height:1.04; letter-spacing:-.043em; max-width:750px; }
+  h2 { font-size:21px; margin:0 0 15px; }
+  header p { color:#40584b; margin:12px 0 0; }
+  section { border:1px solid #c8d1c5; border-radius:12px; background:#fff; margin-top:20px; padding:22px; }
+  label { display:block; font-weight:650; }
+  input, select, button { font:inherit; }
+  input[type=file], select { display:block; margin-top:6px; width:100%; min-height:40px; }
+  select { border:1px solid #aebfb1; color:#15271f; background:#f7faf6; border-radius:6px; padding:6px; }
+  .inputs { display:grid; grid-template-columns:1fr 1fr; gap:20px; margin-bottom:16px; }
+  .hint { font-size:14px; color:#44564c; }
+  button { border:0; border-radius:7px; background:#13442e; color:white; padding:9px 16px; cursor:pointer; font-weight:650; }
+  button:disabled { background:#667b70; cursor:default; }
+  .secondary { background:#e8f0e9; color:#133523; }
+  .table-wrap { overflow:auto; }
+  table { width:100%; border-collapse:collapse; text-align:left; font-size:14px; }
+  td, th { padding:9px; vertical-align:top; border-bottom:1px solid #dfe6dc; }
+  th { background:#edf3ed; }
+  td:nth-child(2) { white-space:nowrap; }
+  small { display:block; color:#4a6054; margin-top:3px; }
+  [role=status] { min-height:1.5em; margin:12px 0 0; }
+  pre { background:#f2f5ee; padding:12px; white-space:pre-wrap; overflow-wrap:anywhere; max-height:330px; overflow:auto; }
+  details { margin:12px 0; }
+  details img { display:block; max-width:100%; margin-top:10px; }
+  summary { cursor:pointer; }
+  #save { margin-top:15px; }
+  @media (max-width:620px) { .inputs { grid-template-columns:1fr; } section { padding:15px; } }
+</style>
+<main>
+<header>
+  <h1>ESG dokumentumértelmezés</h1>
+  <p>MKIK POC · Számlák és nyilvántartások forrással ellenőrizhető kiolvasása</p>
+</header>
+<section>
+  <h2>Feldolgozás</h2>
+  <form id="form">
+    <div class="inputs">
+      <label>Minta a versenycsomagból
+        <select name="sample">
+          {% for key, sample in samples.items() %}<option value="{{ key }}">{{ sample[0] }}</option>{% endfor %}
+        </select>
+      </label>
+      <label>Vagy saját fiktív dokumentum
+        <input type="file" name="document" accept=".pdf,.jpg,.jpeg,.png,.xlsx">
+      </label>
+    </div>
+    <p class="hint">A kinyert szöveget, cellákat és olvasandó képeket a <strong>{{ host }}</strong> dolgozza fel a(z) <strong>{{ model }}</strong> modellel. A POC kísérleti eredményt ad.</p>
+    <button id="submit" {% if not ready %}disabled{% endif %}>Értelmezés indítása</button>
+    <p role="status" id="status">{% if not ready %}A szerveren még nincs beállítva az OpenAI API-kulcs.{% endif %}</p>
+  </form>
+</section>
+<section id="results" hidden>
+  <h2 id="filename"></h2>
+  <p class="hint" id="meta"></p>
+  <ul id="issues" hidden></ul>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th scope="col">Értelmezett tétel</th><th scope="col">Eredeti mennyiség</th><th scope="col">Forrás</th><th scope="col">Számított kWh</th></tr></thead>
+      <tbody id="rows"></tbody>
+    </table>
+  </div>
+  <div id="sources"></div>
+  <button class="secondary" id="save">Eredmény letöltése JSON-ban</button>
+</section>
+<script>
+  const byId = id => document.getElementById(id);
+  const roles = {
+    elszamolt_fogyasztas:"Elszámolt fogyasztás", eredeti_fogyasztas:"Eredeti fogyasztás",
+    helyesbitesi_kulonbozet:"Helyesbítési különbözet", nyito_meroallas:"Nyitó mérőállás",
+    zaro_meroallas:"Záró mérőállás", uzemanyag_tetel:"Üzemanyag",
+    nem_uzemanyag_tetel:"Egyéb tranzakció", termeles:"Termelés",
+    helyben_felhasznalt:"Helyben felhasznált", betaplalas:"Betáplálás",
+    egyeb_mennyiseg:"Egyéb mennyiség",
+  };
+  const types = { aram:"Villamos energia", foldgaz:"Földgáz", tavho:"Távhő",
+                  viz:"Víz", uzemanyag:"Üzemanyag", napelem:"Napelem", egyeb:"Egyéb" };
+  let report;
+  byId("form").addEventListener("submit", async event => {
+    event.preventDefault();
+    byId("submit").disabled = true;
+    byId("status").textContent = "Dokumentum értelmezése…";
+    byId("results").hidden = true;
+    try {
+      const response = await fetch("/interpret", {
+        method:"POST", headers:{"X-MKIK-Interpret":"1"}, body:new FormData(event.currentTarget),
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error);
+      report = data;
+      const result = data.result;
+      byId("filename").textContent = data.filename;
+      const usage = data.usage.prompt_tokens == null ? "" :
+        `Tokenek: ${data.usage.prompt_tokens} be / ${data.usage.completion_tokens} ki`;
+      byId("meta").textContent = [types[result.tipus], result.bizonylatszam,
+        result.idoszak, result.helyesbiti && `Helyesbíti: ${result.helyesbiti}`, usage]
+        .filter(Boolean).join(" · ");
+      byId("issues").replaceChildren(...result.ellenorizendo.map(item => {
+        const li = document.createElement("li"); li.textContent = item; return li;
+      }));
+      byId("issues").hidden = !result.ellenorizendo.length;
+      byId("rows").replaceChildren(...result.tetelek.map(item => {
+        const row = document.createElement("tr");
+        const label = row.insertCell();
+        label.textContent = item.megnevezes;
+        const role = document.createElement("small");
+        role.textContent = roles[item.szerep]; label.append(role);
+        row.insertCell().textContent = [item.mennyiseg, item.egyseg].filter(Boolean).join(" ");
+        const source = row.insertCell();
+        source.textContent = `${item.forrashely} · ${item.idezet}`;
+        const confidence = document.createElement("small");
+        confidence.textContent = item.forras_allapota; source.append(confidence);
+        row.insertCell().textContent = item.kwh ?? "—";
+        return row;
+      }));
+      const used = [...new Set(result.tetelek.map(item => item.forrashely))];
+      byId("sources").replaceChildren(...used.filter(place =>
+        Object.hasOwn(data.sources, place) || Object.hasOwn(data.source_images, place)).map(place => {
+        const details = document.createElement("details");
+        const summary = document.createElement("summary");
+        details.append(summary);
+        if (Object.hasOwn(data.source_images, place)) {
+          summary.textContent = `Forráskép · ${place}`;
+          const img = document.createElement("img");
+          img.alt = "A kiválasztott bizonylat oldalképe";
+          img.src = "data:image/jpeg;base64," + data.source_images[place];
+          details.append(img);
+        } else {
+          const pre = document.createElement("pre");
+          summary.textContent = `Kinyert szöveg · ${place}`;
+          pre.textContent = data.sources[place];
+          details.append(pre);
+        }
+        return details;
+      }));
+      byId("status").textContent = `${result.tetelek.length} értelmezett tétel`;
+      byId("results").hidden = false;
+    } catch (error) {
+      byId("status").textContent = error.message || "A feldolgozás megszakadt.";
+    } finally {
+      byId("submit").disabled = false;
+    }
+  });
+  byId("save").addEventListener("click", () => {
+    const {sources, source_images, ...result} = report;
+    const url = URL.createObjectURL(new Blob([JSON.stringify(result, null, 2)], {type:"application/json"}));
+    const a = document.createElement("a");
+    a.href = url; a.download = "esg-ertelmezes.json"; a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  });
+</script>
+</main>
+</html>

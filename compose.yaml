@@ -1,0 +1,8 @@
+services:
+  mkik:
+    build: .
+    ports:
+      - "127.0.0.1:8501:8501"
+    env_file:
+      - path: .env.local
+        required: false
